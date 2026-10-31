@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.cache/
+results/*
+!results/.gitkeep
+checkpoints/
+wandb/
+data/private/
+data/raw/
+*.safetensors
+*.pt
+*.ckpt
+.env

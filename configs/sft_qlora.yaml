@@ -1,0 +1,24 @@
+# Starter config; replace toy data with licensed, audited research data.
+model_id: Qwen/Qwen3-4B-Instruct-2507
+train_file: data/examples/train.jsonl
+val_file: data/examples/val.jsonl
+output_dir: results/pilot-qlora
+seed: 42
+rank: 16
+alpha: 32
+dropout: 0.05
+target_modules: all-linear
+method: qlora
+use_rslora: false
+use_dora: false
+quantize_4bit: true
+learning_rate: 0.0001
+num_train_epochs: 1
+max_steps: -1
+max_length: 1024
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+gradient_checkpointing: true
+logging_steps: 10
+save_steps: 200
