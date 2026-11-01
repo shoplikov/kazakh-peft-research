@@ -13,3 +13,5 @@ data/raw/
 *.pt
 *.ckpt
 .env
+data/processed/
+data/eval/
