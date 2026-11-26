@@ -73,6 +73,11 @@ class MetricTest(unittest.TestCase):
             self.assertAlmostEqual(M.chrf_from_stats(stats, wo), CHRF(word_order=wo).corpus_score(hyps, [refs]).score)
             self.assertIn('nw:%d' % wo, sig)
 
+    def test_degenerate_loop(self):
+        self.assertEqual(M.degenerate_loop('бір екі үш төрт ' * 5, False), 1)
+        self.assertEqual(M.degenerate_loop('бір екі үш төрт ' * 5, True), 0)
+        self.assertEqual(M.degenerate_loop(' '.join(str(i) for i in range(40)), False), 0)
+
     def test_cyrillic_words(self):
         self.assertEqual(M.cyrillic_words('Қазақстан 2024 жылы, hello мектеп-интернат!'),
                          ['Қазақстан', 'жылы', 'мектеп', 'интернат'])
@@ -133,6 +138,58 @@ class RecordSchemaTest(unittest.TestCase):
         for key in RECORD_CONTRACT:
             self.assertIn(f"'{key}'", train_src, f'train_sft.py record lacks {key}')
             self.assertIn(f"'{key}'", eval_src, f'run_eval.py record lacks {key}')
+
+
+class Fp32HeadTest(unittest.TestCase):
+    """Tiny random Qwen3 on the CPU: the float32-head scoring path equals the full model's logits."""
+
+    def setUp(self):
+        import torch
+        from transformers import Qwen3Config, Qwen3ForCausalLM
+        torch.manual_seed(0)
+        cfg = Qwen3Config(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                          num_attention_heads=4, num_key_value_heads=2, head_dim=8,
+                          tie_word_embeddings=True, max_position_embeddings=64)
+        self.model = Qwen3ForCausalLM(cfg).eval()
+        self.ids = torch.tensor([[5, 9, 13, 2, 7, 0], [3, 4, 8, 1, 0, 0]])
+        self.mask = torch.tensor([[1, 1, 1, 1, 1, 0], [1, 1, 1, 1, 0, 0]])
+
+    def _scores(self, model):
+        import torch
+        last = self.mask.sum(1) - 1
+        with torch.no_grad():
+            full = model(input_ids=self.ids, attention_mask=self.mask).logits[torch.arange(2), last]
+            hidden = mc._backbone(model)(input_ids=self.ids, attention_mask=self.mask).last_hidden_state
+            w, b = mc._head_fp32(model)
+            ours = torch.nn.functional.linear(hidden[torch.arange(2), last].float(), w, b)
+        return full.float(), ours
+
+    def test_backbone_path_matches_full_model(self):
+        import torch
+        full, ours = self._scores(self.model)
+        self.assertTrue(torch.allclose(full, ours, atol=1e-5))
+
+    def test_adapter_stays_active_on_backbone_path(self):
+        import torch
+        from peft import LoraConfig, get_peft_model
+        peft_model = get_peft_model(self.model, LoraConfig(r=4, lora_alpha=8, target_modules='all-linear',
+                                                           init_lora_weights=False)).eval()
+        full, ours = self._scores(peft_model)
+        self.assertTrue(torch.allclose(full, ours, atol=1e-5))
+        with peft_model.disable_adapter():
+            base_full, _ = self._scores(peft_model)
+        self.assertFalse(torch.allclose(full, base_full, atol=1e-3))
+
+    def test_fp32_head_context_restores_bf16(self):
+        import torch
+        model = self.model.to(torch.bfloat16)
+        with torch.no_grad():
+            with mc.fp32_head(model):
+                inside = model(input_ids=self.ids, attention_mask=self.mask).logits
+            after = model(input_ids=self.ids, attention_mask=self.mask).logits
+        self.assertEqual(inside.dtype, torch.float32)
+        self.assertEqual(after.dtype, torch.bfloat16)
+        self.assertNotIn('forward', vars(model.get_output_embeddings()))
 
 
 if __name__ == '__main__':

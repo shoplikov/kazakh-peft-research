@@ -100,7 +100,9 @@ def main() -> None:
     parser.add_argument('--tag', default='', help='suffix for an untuned run id, e.g. rerun')
     parser.add_argument('--tasks', default=','.join(ALL_TASKS))
     parser.add_argument('--limit', type=int, default=None, help='smoke tests only')
-    parser.add_argument('--mc-batch', type=int, default=16)
+    parser.add_argument('--mc-batch', type=int, default=16, help='KazMMLU batch')
+    parser.add_argument('--belebele-batch', type=int, default=4,
+                        help='Belebele batch (float32 logits over the full sequence need memory)')
     parser.add_argument('--gen-batch', type=int, default=32)
     parser.add_argument('--out-root', type=Path, default=RESULTS)
     parser.add_argument('--force', action='store_true', help='re-run tasks already in the record')
@@ -133,7 +135,7 @@ def main() -> None:
             write_jsonl(pred_dir / 'kazmmlu.jsonl', items)
             metrics['kazmmlu'] = summary
         elif task == 'belebele':
-            summary, items = mc.eval_belebele(model, tokenizer, limit=args.limit, batch_size=args.mc_batch)
+            summary, items = mc.eval_belebele(model, tokenizer, limit=args.limit, batch_size=args.belebele_batch)
             for lang, rows in items.items():
                 write_jsonl(pred_dir / f'belebele_{lang}.jsonl', rows)
                 metrics[f'belebele_{lang}'] = summary[lang]

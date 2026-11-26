@@ -39,6 +39,7 @@ METRICS = {
     'apertium_relative': (['flores_en_kk', 'heldout'], 'apertium', 100, 5.0, 'P5 primary'),
     'lcb_lpr': (['lcb'], 'lpr', 100, 5.0, 'P4 primary'),
     'truncation_rate': (['flores_en_kk', 'flores_kk_en', 'heldout', 'lcb'], 'truncated', 100, None, 'form'),
+    'loop_rate_kk': (['flores_en_kk', 'heldout'], 'loop', 100, None, 'exploratory'),
 }
 
 
@@ -73,6 +74,9 @@ def item_stats(run_dir: Path, metric: str, ref_rate: float | None):
         return ids, np.array([int(r['glotlid'] == 'kaz_Cyrl') for r in rows]), lambda x: scale * M.mean_score(x)
     if kind == 'apertium':
         return ids, np.array([r['apertium'] for r in rows]), lambda x: scale * M.ratio_score(x) / ref_rate
+    if kind == 'loop':
+        return ids, np.array([M.degenerate_loop(r['hyp'], r['finished']) for r in rows]), \
+            lambda x: scale * M.mean_score(x)
     if kind == 'truncated':
         return ids, np.array([int(not r['finished']) for r in rows]), lambda x: scale * M.mean_score(x)
     if kind == 'lpr':

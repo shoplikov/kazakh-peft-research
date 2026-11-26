@@ -110,6 +110,22 @@ def lcb_lpr(rows: list[dict]) -> dict:
 _WORD = re.compile(r'[^\W\d_]+', re.UNICODE)
 
 
+def degenerate_loop(text: str, finished: bool) -> int:
+    """1 if a generation hit the token limit while stuck in a loop: it did not finish and its most
+    frequent word 4-gram occurs at least 4 times. Exploratory diagnostic, fixed on 2026-11-26 from the
+    untuned baselines, before any fine-tuned output was scored."""
+    if finished:
+        return 0
+    words = text.split()
+    if len(words) < 7:
+        return 0
+    counts: dict[tuple, int] = {}
+    for i in range(len(words) - 3):
+        g = tuple(words[i:i + 4])
+        counts[g] = counts.get(g, 0) + 1
+    return int(max(counts.values()) >= 4)
+
+
 def cyrillic_words(text: str) -> list[str]:
     """Alphabetic word tokens written wholly in Cyrillic (U+0400-U+04FF)."""
     return [w for w in _WORD.findall(text) if all('Ѐ' <= ch <= 'ӿ' for ch in w)]
