@@ -1,0 +1,2 @@
+# Learning-rate pick (P1-M1): 0.6B, seed 1, choose by validation loss, end-of-grid rule.
+grid: [5.0e-5, 1.0e-4, 2.0e-4, 5.0e-4, 1.0e-3]

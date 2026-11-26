@@ -1,0 +1,17 @@
+# Fixed settings for every Paper 1 run (vault: 4 Experiments/P1-M1 Method comparison.md -> Setup).
+# Per-run choices (model, lr, seed, rank) come from the command line.
+method: lora
+model: 0.6b
+rank: 16
+alpha: null          # 2 * rank (alpha = 32 at r = 16; R1: 8 at r = 4, 128 at r = 64)
+dropout: 0.05
+lr: 2.0e-4
+seed: 1
+max_length: 1024
+effective_batch: 32
+micro_batch:         # memory only; effective batch stays 32 (grad accumulation fills the rest)
+  0.6b: 8
+  1.7b: 8
+  4b: 2
+warmup_ratio: 0.03
+gradient_checkpointing: true   # on for every variant so memory and time are comparable

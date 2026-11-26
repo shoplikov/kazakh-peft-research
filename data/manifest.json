@@ -1,0 +1,42 @@
+{
+  "dataset": "AmanMussa/kazakh-instruction-v2",
+  "revision": "c641407ee50723c84a43ea2ec867b464d3893c12",
+  "file": "kaz_instructions.json",
+  "raw_sha256": "8823db68874a01ac279eb18321176a7f6c7aee230a1583aa9220240d60c6f5d0",
+  "counts": {
+    "raw": 52201,
+    "nonempty": 52173,
+    "exact_duplicates_removed": 183,
+    "near_duplicates_removed": 21,
+    "after_dedup": 51969,
+    "train_pool": 50969,
+    "pool_rows_dropped_for_shared_instruction": 0
+  },
+  "near_dedup": {
+    "method": "MinHash LSH, word 3-gram shingles of instruction+input",
+    "threshold": 0.85,
+    "num_perm": 128,
+    "minhash_seed": 1
+  },
+  "split": {
+    "rule": "sort by sha256(normalized instruction); first 500 val, next 500 test; train sampled from the rest",
+    "seed": 20261031
+  },
+  "files": {
+    "train": {
+      "path": "data/processed/train.jsonl",
+      "rows": 20000,
+      "sha256": "5dbdf4aa14f1962d4fd0c02314619e4baacbbd06297c9b19b4282cf6c6e949be"
+    },
+    "val": {
+      "path": "data/processed/val.jsonl",
+      "rows": 500,
+      "sha256": "424544498cc9321eff331b5321bff4f911cb006a376d93bdb89eb7689083bc5a"
+    },
+    "test": {
+      "path": "data/processed/test.jsonl",
+      "rows": 500,
+      "sha256": "423ad0a27b72652eeaeceeadadd2ca968aca4e65325eeef42ed10dcba34481ea"
+    }
+  }
+}

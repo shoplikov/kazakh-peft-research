@@ -15,3 +15,4 @@ data/raw/
 .env
 data/processed/
 data/eval/
+logs/
