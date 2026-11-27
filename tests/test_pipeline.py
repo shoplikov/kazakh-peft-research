@@ -194,3 +194,18 @@ class Fp32HeadTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UntunedRecordTest(unittest.TestCase):
+    def test_rescoring_an_untuned_base_keeps_other_metrics(self):
+        import tempfile
+        from types import SimpleNamespace
+        import run_eval
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'p1-0.6b-untuned').mkdir()
+            old = {'run_id': 'p1-0.6b-untuned', 'metrics': {'heldout': {'chrfpp': 1.0}}}
+            (root / 'p1-0.6b-untuned' / 'run_record.json').write_text(__import__('json').dumps(old))
+            args = SimpleNamespace(run=None, base='0.6b', tag='', out_root=root, limit=None)
+            _, _, record = run_eval.make_record(args, {'method': 'untuned'})
+            self.assertEqual(record['metrics'], {'heldout': {'chrfpp': 1.0}})

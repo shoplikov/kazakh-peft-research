@@ -82,6 +82,9 @@ def make_record(args, info: dict) -> tuple[str, Path, dict]:
         return run_id, out_dir, record
     run_id = f"p1-{args.base}-{info['method']}" + (f'-{args.tag}' if args.tag else '')
     out_dir = args.out_root / run_id
+    existing = out_dir / 'run_record.json'
+    if existing.exists() and not args.limit:  # re-scoring some tasks keeps the other tasks' metrics
+        return run_id, out_dir, json.loads(existing.read_text(encoding='utf-8'))
     manifest = json.loads((RESULTS.parent / 'data' / 'manifest.json').read_text(encoding='utf-8'))
     record = {'run_id': run_id, 'seed': None, 'model_id': info['model_id'], 'model_key': args.base,
               'base_revision': info['base_revision'], 'dataset_revision': manifest, 'method': info['method'],
