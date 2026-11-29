@@ -245,3 +245,27 @@ class ParallelTest(unittest.TestCase):
         evals = {t.split('\n')[0] for t in TRANSLATE.values()}
         for lang in P.TEMPLATES:
             self.assertFalse(set(P.TEMPLATES[lang]) & evals)
+
+
+class SelectPromptsTest(unittest.TestCase):
+    def test_reasons_and_rule(self):
+        import select_prompts as S
+        ok = lambda t: 1.0
+        q = 'Қазақстанның астанасы қай қала және ол қашан көшірілді?'
+        self.assertIsNone(S.prompt_reason(q, langid, ok))
+        self.assertEqual(S.prompt_reason('', langid, ok), 'empty')
+        self.assertEqual(S.prompt_reason('Неге?', langid, ok), 'length')
+        self.assertEqual(S.prompt_reason('Мәтінде айтылған қала қалай аталады?', langid, ok), 'refers_text')
+        self.assertEqual(S.prompt_reason('What is the capital of Kazakhstan today?', langid, ok), 'langid')
+        self.assertEqual(S.prompt_reason(q, langid, lambda t: 0.5), 'analyzer')
+        rows = [{'id': f'c{i}', 'instruction': f'{q} {i}-нұсқа', 'source': 'crawl-x', 'task': 'qa', 'passage_id': i}
+                for i in range(5)]
+        rows += [{'id': f'w{i}', 'instruction': f'{q} {i}-сұрақ', 'source': 'fineweb-test', 'task': 'qa',
+                  'passage_id': 100 + i} for i in range(20)]
+        rows.append(dict(rows[0], id='c99'))  # duplicate instruction
+        chosen, reasons = S.select(rows, langid, ok, None, n=10)
+        self.assertEqual(len(chosen), 10)
+        self.assertEqual(reasons['chosen_crawl'], 5)
+        self.assertEqual(reasons['crawl-x:exact_dup'], 1)
+        again, _ = S.select(list(reversed(rows)), langid, ok, None, n=10)
+        self.assertEqual([r['id'] for r in chosen], [r['id'] for r in again])
