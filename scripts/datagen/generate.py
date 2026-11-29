@@ -98,6 +98,8 @@ def main() -> None:
     ap.add_argument('--gpu-mem', type=float, default=0.92)
     ap.add_argument('--prompts-only', action='store_true')
     ap.add_argument('--limit', type=int)
+    ap.add_argument('--llm-kwargs', default='{}',
+                    help='extra vLLM LLM() arguments as JSON, e.g. {"enforce_eager": true, "limit_mm_per_prompt": {"image": 0}}')
     ap.add_argument('--chat-kwargs', default='{}', help='JSON for the chat template, e.g. {"enable_thinking": false}')
     a = ap.parse_args()
 
@@ -107,7 +109,7 @@ def main() -> None:
     if a.prompts_only:
         tasks = [t if t in ('qa', 'explain') else 'qa' for t in tasks]
     llm = LLM(model=a.model, revision=a.revision, quantization=a.quantization, max_model_len=a.max_model_len,
-              gpu_memory_utilization=a.gpu_mem, seed=GEN_SEED)
+              gpu_memory_utilization=a.gpu_mem, seed=GEN_SEED, **json.loads(a.llm_kwargs))
     sp = SamplingParams(temperature=0.7, top_p=0.9, max_tokens=1024, seed=GEN_SEED)
     msgs = [build_messages(p['text'], t, a.prompts_only) for p, t in zip(passages, tasks)]
     outs = llm.chat(msgs, sp, chat_template_kwargs=json.loads(a.chat_kwargs))
@@ -122,7 +124,8 @@ def main() -> None:
     write_json(a.out.with_suffix('.gen.json'), {
         'model': a.model, 'revision': a.revision, 'quantization': a.quantization, 'prompt_version': PROMPT_VERSION,
         'sampling': {'temperature': 0.7, 'top_p': 0.9, 'max_tokens': 1024, 'seed': GEN_SEED},
-        'chat_kwargs': json.loads(a.chat_kwargs), 'prompts_only': a.prompts_only,
+        'chat_kwargs': json.loads(a.chat_kwargs), 'llm_kwargs': json.loads(a.llm_kwargs), 'max_model_len': a.max_model_len,
+        'prompts_only': a.prompts_only,
         'passages': len(passages), 'passages_sha256': sha256_file(a.passages), 'rows': len(rows),
         'parse_failures': dict(fails), 'tasks': dict(Counter(r['task'] for r in rows)),
         'output_sha256': sha256_file(a.out)})

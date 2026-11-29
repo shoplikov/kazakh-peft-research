@@ -171,7 +171,7 @@ def agreement(human: dict[str, str], judge: dict[str, str]) -> dict:
 def load_llm(a):
     from vllm import LLM, SamplingParams
     llm = LLM(model=a.judge, revision=a.revision, quantization=a.quantization, max_model_len=a.max_model_len,
-              gpu_memory_utilization=a.gpu_mem, seed=ORDER_SEED)
+              gpu_memory_utilization=a.gpu_mem, seed=ORDER_SEED, **json.loads(a.llm_kwargs))
     return llm, SamplingParams(temperature=0.0, max_tokens=512)
 
 
@@ -216,7 +216,7 @@ def cmd_compare(a) -> None:
     write_jsonl(out.with_suffix('.judgments.jsonl'), rows)
     first_wins = sum((r['verdict'] == 'first') for r in rows) / len(rows)
     write_json(out, {'name': a.name, 'judge': a.judge, 'revision': a.revision, 'quantization': a.quantization,
-                     'chat_kwargs': json.loads(a.chat_kwargs), 'judge_version': JUDGE_VERSION,
+                     'chat_kwargs': json.loads(a.chat_kwargs), 'llm_kwargs': json.loads(a.llm_kwargs), 'judge_version': JUDGE_VERSION,
                      'judge_prompt_sha256': hashlib.sha256(JUDGE_PROMPT.encode()).hexdigest(),
                      'prompts_sha256': sha256_file(Path(a.prompts)), 'runs_a': runs_a, 'runs_b': runs_b,
                      'verdicts': dict(verdicts), 'first_position_win_share': first_wins,
@@ -254,7 +254,7 @@ def cmd_grade(a) -> None:
     write_jsonl(out, kept)
     write_json(out.with_suffix('.grade.json'), {
         'judge': a.judge, 'revision': a.revision, 'quantization': a.quantization,
-        'chat_kwargs': json.loads(a.chat_kwargs), 'judge_version': JUDGE_VERSION,
+        'chat_kwargs': json.loads(a.chat_kwargs), 'llm_kwargs': json.loads(a.llm_kwargs), 'judge_version': JUDGE_VERSION,
         'grade_prompt_sha256': hashlib.sha256(GRADE_PROMPT.encode()).hexdigest(), 'min_score': a.min_score,
         'input_sha256': sha256_file(Path(a.rows)), 'rows_in': len(rows), 'rows_kept': len(kept),
         'scores': dict(sorted(hist.items())), 'kept_by_task': dict(Counter(r.get('task') for r in kept)),
@@ -279,6 +279,7 @@ def main() -> None:
         p.add_argument('--max-model-len', type=int, default=8192)
         p.add_argument('--gpu-mem', type=float, default=0.92)
         p.add_argument('--chat-kwargs', default='{}')
+        p.add_argument('--llm-kwargs', default='{}', help='extra vLLM LLM() arguments as JSON')
         if name == 'compare':
             p.add_argument('--a', required=True)
             p.add_argument('--b', required=True)

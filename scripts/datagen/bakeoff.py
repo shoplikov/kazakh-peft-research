@@ -66,6 +66,8 @@ def main() -> None:
     ap.add_argument('--quantization')
     ap.add_argument('--max-model-len', type=int, default=8192)
     ap.add_argument('--gpu-mem', type=float, default=0.92)
+    ap.add_argument('--llm-kwargs', default='{}',
+                    help='extra vLLM LLM() arguments as JSON, e.g. {"enforce_eager": true, "limit_mm_per_prompt": {"image": 0}}')
     ap.add_argument('--chat-kwargs', default='{}')
     a = ap.parse_args()
 
@@ -80,7 +82,7 @@ def main() -> None:
 
     kw = json.loads(a.chat_kwargs)
     llm = LLM(model=a.model, revision=a.revision, quantization=a.quantization, max_model_len=a.max_model_len,
-              gpu_memory_utilization=a.gpu_mem, seed=G.GEN_SEED)
+              gpu_memory_utilization=a.gpu_mem, seed=G.GEN_SEED, **json.loads(a.llm_kwargs))
     raw = DATA / 'raw' / 'bakeoff' / slug(a.model)
 
     # 1. translation (greedy)
@@ -119,7 +121,7 @@ def main() -> None:
     out = ROOT / 'results' / 'bakeoff' / f'{slug(a.model)}.json'
     write_json(out, {
         'model': a.model, 'revision': a.revision, 'quantization': a.quantization, 'chat_kwargs': kw,
-        'max_model_len': a.max_model_len, 'prompt_version': G.PROMPT_VERSION,
+        'max_model_len': a.max_model_len, 'gpu_mem': a.gpu_mem, 'llm_kwargs': json.loads(a.llm_kwargs), 'prompt_version': G.PROMPT_VERSION,
         'translation': {'set': 'flores_plus dev eng_Latn->kaz_Cyrl', 'revision': FLORES_REPO[1], 'n': len(fl),
                         'chrf_pp': chrf_from_stats(s2, 2), 'chrf': chrf_from_stats(s0, 0),
                         'signature_chrf_pp': sig2, 'signature_chrf': sig0, 'hyp_langid': dict(tr_langid)},
