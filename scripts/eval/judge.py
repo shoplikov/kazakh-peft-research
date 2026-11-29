@@ -244,14 +244,17 @@ def cmd_grade(a) -> None:
         raise SystemExit(f'{len(missing)} rows have no passage, e.g. {missing[:3]}')
     llm, sp = load_llm(a)
     outs = run_judge(llm, sp, json.loads(a.chat_kwargs), [grade_messages(r, passages[r['passage_id']]) for r in rows])
-    hist, kept = Counter(), []
+    hist, kept, scores = Counter(), [], []
     for r, t in zip(rows, outs):
         g = parse_score(t)
         hist[str(g) if g else 'unparsed'] += 1
+        scores.append({'id': r['id'], 'judge_score': g})
         if g is not None and g >= a.min_score:
             kept.append({**r, 'judge_score': g})
     out = Path(a.out)
     write_jsonl(out, kept)
+    # every row's score (None = unparsed), so a lower threshold or a human-judge comparison needs no regrading
+    write_jsonl(out.with_suffix('.scores.jsonl'), scores)
     write_json(out.with_suffix('.grade.json'), {
         'judge': a.judge, 'revision': a.revision, 'quantization': a.quantization,
         'chat_kwargs': json.loads(a.chat_kwargs), 'llm_kwargs': json.loads(a.llm_kwargs), 'judge_version': JUDGE_VERSION,
