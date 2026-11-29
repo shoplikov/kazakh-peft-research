@@ -101,7 +101,7 @@ def item_id(url: str | None, item_pattern: str | None) -> str | None:
     if not (url and item_pattern):
         return None
     m = re.search(item_pattern, _path_query(url))
-    return m.group(1) if m else None
+    return ''.join(g or '' for g in m.groups()) if m else None  # all groups, e.g. section + number
 
 
 class _Links(HTMLParser):

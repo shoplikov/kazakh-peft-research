@@ -149,6 +149,9 @@ class CrawlTest(unittest.TestCase):
         self.assertEqual(len(g), 1)
         self.assertIn('ru', g[0])
         self.assertNotIn('en', g[0])  # redirected to the homepage: not a translation
+        ip2 = r'/(news|decisions)/(?:[^/]*?-)?(\d{8}-\d+|\d+)$'
+        self.assertEqual(C.item_id('https://pm.kz/kz/decisions/14082019-595', ip2), 'decisions14082019-595')
+        self.assertEqual(C.item_id('https://pm.kz/news/some-slug-32160', ip2), 'news32160')
 
 
 if __name__ == '__main__':
