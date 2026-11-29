@@ -1,7 +1,8 @@
 """Greedy generation through the chat template (thinking off, no system prompt).
 
 Sets: FLORES+ devtest en->kk and kk->en (<= 256 new tokens), held-out instructions (<= 512),
-Language Confusion Benchmark monolingual en/ru prompts (<= 256). The translation instruction below
+Language Confusion Benchmark monolingual en/ru prompts (<= 256), and for Paper 2 the native Kazakh prompt set
+(data/eval/native_prompts.jsonl from generate.py --prompts-only; no reference; <= 512). The translation instruction below
 is fixed before any run and quoted verbatim in the paper's repository; it is the same for every model.
 FLORES+ sources and outputs stay in results/ (git-ignored).
 """
@@ -17,8 +18,10 @@ TRANSLATE = {
     'en-kk': 'Translate the following English text into Kazakh. Output only the translation.\n\n{src}',
     'kk-en': 'Translate the following Kazakh text into English. Output only the translation.\n\n{src}',
 }
-MAX_NEW = {'flores_en_kk': 256, 'flores_kk_en': 256, 'heldout': 512, 'lcb': 256}
+MAX_NEW = {'flores_en_kk': 256, 'flores_kk_en': 256, 'heldout': 512, 'lcb': 256, 'native': 512}
 GEN_SETS = tuple(MAX_NEW)
+P1_GEN_SETS = ('flores_en_kk', 'flores_kk_en', 'heldout', 'lcb')  # the Paper 1 protocol; 'native' is Paper 2 only
+NATIVE_PROMPTS = EVAL / 'native_prompts.jsonl'
 
 
 def load_set(name: str, limit: int | None = None) -> list[dict]:
@@ -36,6 +39,8 @@ def load_set(name: str, limit: int | None = None) -> list[dict]:
     elif name == 'lcb':
         items = [{'id': r['id'], 'user': r['prompt'], 'source': r['source'], 'language': r['language']}
                  for r in read_jsonl(EVAL / 'lcb_mono.jsonl')]
+    elif name == 'native':
+        items = [{'id': r['id'], 'user': user_turn(r), 'task': r.get('task', '')} for r in read_jsonl(NATIVE_PROMPTS)]
     else:
         raise ValueError(name)
     return items[:limit] if limit else items

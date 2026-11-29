@@ -26,6 +26,7 @@ import mc  # noqa: E402
 import metrics as M  # noqa: E402
 
 ALL_TASKS = ('kazmmlu', 'belebele') + G.GEN_SETS
+DEFAULT_TASKS = ('kazmmlu', 'belebele') + G.P1_GEN_SETS  # Paper 2 runs add native with --tasks
 
 
 def reference_apertium() -> dict:
@@ -56,7 +57,7 @@ def score_generation(name: str, rows: list[dict]) -> dict:
             stats, sig = M.chrf_stats(hyps, refs, wo)
             res[key] = M.chrf_from_stats(stats, wo)
             res[f'{key}_signature'] = sig
-    if name in ('flores_en_kk', 'heldout'):  # Kazakh outputs: fidelity and morphology
+    if name in ('flores_en_kk', 'heldout', 'native'):  # Kazakh outputs: fidelity and morphology
         for r in rows:
             r['glotlid'] = M.glotlid_label(r['hyp'])
             r['kk_letter'] = int(M.has_kazakh_letter(r['hyp']))
@@ -101,7 +102,7 @@ def main() -> None:
     who.add_argument('--base', help='untuned model key from configs/models.yaml')
     parser.add_argument('--quant4', action='store_true', help='untuned base loaded in 4-bit NF4')
     parser.add_argument('--tag', default='', help='suffix for an untuned run id, e.g. rerun')
-    parser.add_argument('--tasks', default=','.join(ALL_TASKS))
+    parser.add_argument('--tasks', default=','.join(DEFAULT_TASKS))
     parser.add_argument('--limit', type=int, default=None, help='smoke tests only')
     parser.add_argument('--mc-batch', type=int, default=16, help='KazMMLU batch')
     parser.add_argument('--belebele-batch', type=int, default=4,
@@ -159,7 +160,7 @@ def main() -> None:
         metrics['apertium'] = {'rate': acc / tot if tot else None, 'reference_rate': ref['rate'],
                                'relative': (acc / tot) / ref['rate'] if tot else None,
                                'scope': 'FLORES+ en->kk outputs and held-out answers, token micro average'}
-    gens = [metrics[s] for s in G.GEN_SETS if s in metrics]
+    gens = [metrics[s] for s in G.P1_GEN_SETS if s in metrics]  # Paper 1 definition, so P1 and P2 compare
     if gens:
         n = sum(g['items'] for g in gens)
         metrics['truncation'] = {'rate': sum(g['truncated_rate'] * g['items'] for g in gens) / n, 'items': n}

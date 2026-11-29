@@ -72,6 +72,12 @@ def eval_sets() -> dict[str, list[tuple[str, str]]]:
     for split in ('val', 'test'):
         rows = read_jsonl(PROCESSED / f'{split}.jsonl')
         sets[f'heldout_{split}'] = [(r['id'], user_turn(r) + ' ' + r['output']) for r in rows]
+    # Paper 2: the native prompt set and the held-out passages it was written from (present once built)
+    native = EVAL / 'native_prompts.jsonl'
+    if native.exists():
+        sets['native_prompts'] = [(r['id'], user_turn(r)) for r in read_jsonl(native)]
+    for path in sorted((EVAL.parent / 'raw' / 'native').glob('heldout-*.jsonl')):
+        sets[f'native_{path.stem}'] = [(r['id'], r['text']) for r in read_jsonl(path)]
     return sets
 
 
