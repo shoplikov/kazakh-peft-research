@@ -127,7 +127,7 @@ def main() -> None:
                        'reasons': dict(reasons), 'keep_rate': reasons['kept'] / len(passages),
                        'seconds': round(secs, 1), 'generated_tokens': gen_tokens,
                        'tokens_per_second': round(gen_tokens / secs, 1)},
-        'packages': package_versions(),
+        'packages': {**package_versions(), 'vllm': __import__('vllm').__version__},
     })
     print(json.dumps({'chrf_pp': chrf_from_stats(s2, 2), 'keep_rate': reasons['kept'] / len(passages),
                       'tok_s': round(gen_tokens / secs, 1), 'reasons': dict(reasons)}))

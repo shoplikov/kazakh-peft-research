@@ -151,17 +151,37 @@ def hf_docs(source: str, max_docs: int, seed: int = SEED):
     return [(d, u, t, source) for d, u, t in docs], meta
 
 
-def crawl_docs(crawl_dir: Path, seed: int = SEED):
+def page_date(crawl_dir: Path, sha1: str) -> str | None:
+    """Publication date (YYYY-MM-DD) from the stored HTML, via trafilatura metadata; None if absent."""
+    import gzip
+    from trafilatura import extract_metadata
+    path = crawl_dir / 'html' / f'{sha1}.html.gz'
+    if not path.exists():
+        return None
+    m = extract_metadata(gzip.open(path, 'rt', encoding='utf-8').read())
+    return m.date if m and m.date else None
+
+
+def crawl_docs(crawl_dir: Path, seed: int = SEED, min_date: str | None = None):
     rows = [json.loads(line) for line in open(crawl_dir / 'pages.jsonl', encoding='utf-8')]
     pages = {}
     for r in rows:  # last fetch of each URL wins; kk pages with text only
         if r.get('status') == 200 and r.get('lang') == 'kk' and r.get('text'):
             pages[r['url']] = r
+    dates = Counter()
+    if min_date:  # keep pages dated on or after min_date (YYYY-MM or YYYY-MM-DD); undated pages are dropped
+        kept = {}
+        for u, r in pages.items():
+            d = page_date(crawl_dir, r.get('sha1', ''))
+            dates['undated' if d is None else ('kept' if d >= min_date else 'too_old')] += 1
+            if d is not None and d >= min_date:
+                kept[u] = r
+        pages = kept
     docs = sorted(pages.values(), key=lambda r: r['url'])
     random.Random(seed).shuffle(docs)
     name = f'crawl-{crawl_dir.name}'
     meta = {'crawl_dir': str(crawl_dir), 'pages_jsonl_sha256': sha256_file(crawl_dir / 'pages.jsonl'),
-            'docs_read': len(docs)}
+            'docs_read': len(docs), 'min_date': min_date, 'date_filter': dict(dates)}
     return [(hashlib.sha1(r['url'].encode()).hexdigest()[:12], r['url'], r['text'], name) for r in docs], meta
 
 
@@ -174,11 +194,12 @@ def main() -> None:
     ap.add_argument('--per-doc', type=int, default=PER_DOC)
     ap.add_argument('--min-doc-chars', type=int, default=MIN_DOC_CHARS)
     ap.add_argument('--no-contamination', action='store_true')
+    ap.add_argument('--min-date', help='crawl sources only: keep pages dated on/after this (YYYY-MM[-DD])')
     a = ap.parse_args()
 
     from metrics import apertium_counts, glotlid_label
     if a.source.startswith('crawl:'):
-        docs, meta = crawl_docs(Path(a.source.split(':', 1)[1]))
+        docs, meta = crawl_docs(Path(a.source.split(':', 1)[1]), min_date=a.min_date)
     else:
         docs, meta = hf_docs(a.source, a.max_docs)
 
