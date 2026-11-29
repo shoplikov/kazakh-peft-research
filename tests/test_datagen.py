@@ -63,5 +63,27 @@ class MixTest(unittest.TestCase):
             mix.build([{'n': 10}] * 10, [], 0.0, lambda r: r['n'], budget=5000)
 
 
+class GenerateTest(unittest.TestCase):
+    def test_tasks_seeded_and_parse(self):
+        import generate as G
+        self.assertEqual(G.pick_tasks(50), G.pick_tasks(50))
+        self.assertTrue(set(G.pick_tasks(200)) <= set(G.TASKS))
+        txt = '<think>ойлау</think> Міне: {"instruction": "Астана қай жерде?", "output": "Есіл өзенінің бойында."}'
+        self.assertEqual(G.parse(txt, False), {'instruction': 'Астана қай жерде?', 'output': 'Есіл өзенінің бойында.'})
+        self.assertIsNone(G.parse('{"instruction": "Сұрақ"}', False))
+        self.assertEqual(G.parse('{"instruction": "Сұрақ"}', True)['instruction'], 'Сұрақ')
+        self.assertIsNone(G.parse('JSON жоқ', False))
+
+    def test_row_hides_passage_for_standalone_tasks(self):
+        import generate as G
+        p = {'id': 'p1', 'text': KK, 'source': 'wiki'}
+        g = {'instruction': 'Сұрақ', 'output': 'Жауап мәтіні'}
+        self.assertEqual(G.to_row(p, 'qa', g, False)['input'], '')
+        self.assertEqual(G.to_row(p, 'summary', g, False)['input'], KK)
+        self.assertEqual(G.to_row(p, 'qa', g, True)['output'], '')
+        msgs = G.build_messages(KK, 'qa', False)
+        self.assertEqual([m['role'] for m in msgs], ['system', 'user'])
+
+
 if __name__ == '__main__':
     unittest.main()
