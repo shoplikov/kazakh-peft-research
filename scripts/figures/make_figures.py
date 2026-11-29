@@ -125,7 +125,10 @@ def main() -> None:
     if not args.variants.exists():
         sys.exit(f'{args.variants} not found: run scripts/compare_runs.py first')
     df = pd.read_csv(args.variants)
-    # learning-rate candidates that were not chosen are never evaluated, so they are not in variants.csv
+    # keep the pre-registered grid only: frozen learning rates and all three seeds (drops the exploratory
+    # one-seed matched-rate runs at 5e-4, which variants.csv also holds)
+    chosen = {'lora': 2e-3, 'dora': 2e-3, 'qlora': 2e-3, 'rslora': 5e-4}
+    df = df[(df['seeds'] == 3) & ((df['lr'] - df['method'].map(chosen)).abs() < 1e-12)]
     style()
     args.out.mkdir(parents=True, exist_ok=True)
     for name, fn in (('F1', f1), ('F2', f2)):
