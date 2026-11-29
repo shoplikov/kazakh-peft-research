@@ -1,5 +1,6 @@
 """Paper 2 data tools: filter reasons and matched-budget mixing (no GPU, no model downloads)."""
 import sys
+from collections import Counter
 import unittest
 from pathlib import Path
 
@@ -175,6 +176,30 @@ class NativeTest(unittest.TestCase):
         k2, r2 = S.select(docs, 10, langid, lambda t: 0.5, None, min_doc_chars=0)
         self.assertEqual(k2, [])
         self.assertGreater(r2['analyzer'], 0)
+
+
+class ReplayTest(unittest.TestCase):
+    def test_oasst_first_turn_rank0_and_balance(self):
+        import replay_pool as R
+        base = {'deleted': False, 'review_result': True, 'synthetic': False}
+        recs = [dict(base, message_id='p1', parent_id=None, role='prompter', lang='ru', text='Вопрос?', rank=None),
+                dict(base, message_id='a1', parent_id='p1', role='assistant', lang='ru', text='Ответ 1', rank=0),
+                dict(base, message_id='a2', parent_id='p1', role='assistant', lang='ru', text='Ответ 2', rank=1),
+                dict(base, message_id='p2', parent_id=None, role='prompter', lang='de', text='Frage?', rank=None),
+                dict(base, message_id='a3', parent_id='p2', role='assistant', lang='de', text='Antwort', rank=0),
+                dict(base, message_id='p3', parent_id='a1', role='prompter', lang='ru', text='Ещё?', rank=None),
+                dict(base, message_id='a4', parent_id='p3', role='assistant', lang='ru', text='Да', rank=0)]
+        rows = R.oasst_rows(recs)
+        self.assertEqual([(r['instruction'], r['output']) for r in rows], [('Вопрос?', 'Ответ 1')])
+        aya = R.aya_rows([{'inputs': 'Q', 'targets': 'A', 'language_code': 'eng'},
+                          {'inputs': 'Q', 'targets': 'A', 'language_code': 'kaz'}])
+        self.assertEqual([r['lang'] for r in aya], ['en'])
+        many = [{'id': f'e{i}', 'lang': 'en'} for i in range(5)] + [{'id': f'r{i}', 'lang': 'ru'} for i in range(2)]
+        bal = R.balance(many, lambda r: 10, target=40)  # 2 ru + 2 en by alternation
+        self.assertEqual(Counter(r['lang'] for r in bal), Counter({'en': 2, 'ru': 2}))
+        bal2 = R.balance(many, lambda r: 10, target=60)  # ru runs out; en fills to the target
+        self.assertEqual(Counter(r['lang'] for r in bal2), Counter({'en': 4, 'ru': 2}))
+        self.assertEqual(bal, R.balance(many, lambda r: 10, target=40))
 
 
 if __name__ == '__main__':
