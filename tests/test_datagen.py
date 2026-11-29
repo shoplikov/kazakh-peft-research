@@ -73,6 +73,22 @@ class MixTest(unittest.TestCase):
         tr, _ = mix.build(kk, rp, 0.2, count, budget=5000)
         self.assertEqual(pick(tr, 'r'), pick(nr, 'r'))  # same replay rows in T+R and N+R
 
+    def test_max_length_fit_and_truncated_count(self):
+        count = lambda r: r['n']
+        kk = [{'id': f'k{i}', 'n': 10 if i % 2 else 50} for i in range(2000)]  # half longer than max_length
+        rp = [{'id': f'r{i}', 'n': 10 if i % 2 else 50} for i in range(1000)]
+        par = [{'id': f'p{i}', 'n': 10 if i % 2 else 50} for i in range(1000)]
+        rows, st = mix.build(kk, rp, 0.2, count, budget=5000, parallel_pool=par, parallel_cap=0.2, max_length=20)
+        self.assertTrue(all(r['n'] <= 20 for r in rows))  # Paper 2 pools: rows that would be truncated are dropped
+        self.assertEqual(st['tokens_total'], 5000)
+        self.assertEqual(st['dropped_too_long'], {'kk': 1000, 'parallel': 500, 'replay': 500})
+        # the Paper 1 translated pool is used as it is; a long row counts as max_length (train_sft truncates it)
+        rows, st = mix.build(kk, rp, 0.2, count, budget=5000, max_length=20, kk_as_is=True)
+        self.assertTrue(any(r['n'] == 50 for r in rows if r['id'][0] == 'k'))
+        self.assertTrue(all(r['n'] <= 20 for r in rows if r['id'][0] == 'r'))
+        self.assertEqual(st['tokens_total'], 5000)
+        self.assertEqual(st['dropped_too_long']['kk'], 0)
+
     def test_small_pool_fails(self):
         with self.assertRaises(ValueError):
             mix.build([{'n': 10}] * 10, [], 0.0, lambda r: r['n'], budget=5000)

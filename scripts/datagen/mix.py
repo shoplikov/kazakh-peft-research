@@ -8,7 +8,9 @@ share the tokenizer). The cell is accepted only if its total is within TOLERANCE
 
 Writes data/p2/<name>/train.jsonl and data/p2/<name>/manifest.json.
 Usage: python -I scripts/datagen/mix.py NAME --kk POOL.jsonl [--replay POOL.jsonl --replay-share 0.2]
-       [--parallel POOL.jsonl --parallel-cap 0.2]
+       [--parallel POOL.jsonl --parallel-cap 0.2] [--kk-as-is]
+Rows longer than the training max_length (configs/p2_lora.yaml) are dropped from every pool, except a
+--kk-as-is pool (the Paper 1 split), whose long rows count as max_length tokens (train_sft.py truncates them).
 """
 from __future__ import annotations
 
@@ -42,11 +44,29 @@ def take(pool: list[dict], target: int, count, rng: random.Random) -> tuple[list
     return out, total
 
 
+def fit(pool: list[dict] | None, count, max_length: int | None) -> tuple[list[dict], int]:
+    """Drop rows longer than max_length tokens: train_sft.py would cut them mid-answer (no <|im_end|>)."""
+    if not pool or max_length is None:
+        return pool or [], 0
+    kept = [r for r in pool if count(r) <= max_length]
+    return kept, len(pool) - len(kept)
+
+
 def build(kk_pool, replay_pool, replay_share: float, count, budget: int = BUDGET, seed: int = MIX_SEED,
-          parallel_pool=None, parallel_cap: float = 0.0):
+          parallel_pool=None, parallel_cap: float = 0.0, max_length: int | None = None, kk_as_is: bool = False):
     """Replay rows are drawn first (rng from seed), so T+R and N+R get the same replay rows; parallel rows
     (N cells) are drawn with their own rng (seed + 1) up to parallel_cap x budget, so N and N+R get the same
-    parallel rows; the Kazakh pool fills the rest."""
+    parallel rows; the Kazakh pool fills the rest.
+
+    With max_length (the training max_length), rows longer than it are dropped from every pool before drawing,
+    except the Kazakh pool when kk_as_is (the Paper 1 translated split, used as in Paper 1); there a long row
+    counts as max_length tokens, as train_sft.py counts it after truncation."""
+    replay_pool, d_replay = fit(replay_pool, count, max_length)
+    parallel_pool, d_par = fit(parallel_pool, count, max_length)
+    kk_pool, d_kk = (kk_pool, 0) if kk_as_is else fit(kk_pool, count, max_length)
+    if max_length is not None:
+        full = count
+        count = lambda r: min(full(r), max_length)  # noqa: E731
     rng = random.Random(seed)
     replay_target = round(budget * replay_share)
     replay, rt = take(replay_pool, replay_target, count, rng) if replay_share else ([], 0)
@@ -60,7 +80,17 @@ def build(kk_pool, replay_pool, replay_share: float, count, budget: int = BUDGET
         raise ValueError(f'cell has {total} tokens, budget {budget} ± {TOLERANCE:.0%}: pool too small')
     return rows, {'tokens_total': total, 'tokens_kk_pool': kt, 'tokens_parallel': pt, 'tokens_replay': rt,
                   'replay_share_actual': rt / total if total else 0.0,
-                  'parallel_share_actual': pt / total if total else 0.0}
+                  'parallel_share_actual': pt / total if total else 0.0,
+                  'max_length': max_length, 'kk_as_is': kk_as_is,
+                  'dropped_too_long': {'kk': d_kk, 'parallel': d_par if parallel_cap else 0,
+                                       'replay': d_replay if replay_share else 0}}
+
+
+def max_length(config: str = 'p2_lora.yaml') -> int:
+    """The training max_length of the Paper 2 cells (train_sft.py --config configs/p2_lora.yaml)."""
+    import yaml
+    return int(yaml.safe_load((Path(__file__).resolve().parents[2] / 'configs' / config)
+                              .read_text(encoding='utf-8'))['max_length'])
 
 
 def qwen_counter():
@@ -69,10 +99,14 @@ def qwen_counter():
     pin = load_models()['0.6b']
     tok = AutoTokenizer.from_pretrained(pin['model_id'], revision=pin['revision'])
 
+    cache = {}  # by object id: pools stay in memory for the whole run, and fit() and take() both count
+
     def count(row: dict) -> int:
-        prompt = tok(chat_prompt(tok, user_turn(row)), add_special_tokens=False)['input_ids']
-        completion = tok(row['output'].strip() + tok.eos_token, add_special_tokens=False)['input_ids']
-        return len(prompt) + len(completion)
+        if id(row) not in cache:
+            prompt = tok(chat_prompt(tok, user_turn(row)), add_special_tokens=False)['input_ids']
+            completion = tok(row['output'].strip() + tok.eos_token, add_special_tokens=False)['input_ids']
+            cache[id(row)] = len(prompt) + len(completion)
+        return cache[id(row)]
     return count, pin
 
 
@@ -84,13 +118,16 @@ def main() -> None:
     ap.add_argument('--replay-share', type=float, default=0.0)
     ap.add_argument('--parallel', type=Path, help='filtered translation-row pool (N cells)')
     ap.add_argument('--parallel-cap', type=float, default=0.2, help='max share of the budget for --parallel rows')
+    ap.add_argument('--kk-as-is', action='store_true',
+                    help='the --kk pool is the Paper 1 translated split: keep its long rows (truncated in training)')
     a = ap.parse_args()
     if a.replay_share and not a.replay:
         raise SystemExit('--replay-share needs --replay')
     count, pin = qwen_counter()
     rows, stats = build(read_jsonl(a.kk), read_jsonl(a.replay) if a.replay else [], a.replay_share, count,
                         parallel_pool=read_jsonl(a.parallel) if a.parallel else None,
-                        parallel_cap=a.parallel_cap if a.parallel else 0.0)
+                        parallel_cap=a.parallel_cap if a.parallel else 0.0,
+                        max_length=max_length(), kk_as_is=a.kk_as_is)
     out = DATA / 'p2' / a.name
     write_jsonl(out / 'train.jsonl', rows)
     write_json(out / 'manifest.json', {

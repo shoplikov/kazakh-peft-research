@@ -7,6 +7,10 @@ Phases, in order:
   m1      0.6B and 1.7B x {lora, rslora, dora, qlora} x seeds 1-3 at the frozen rate (0.6B seed 1 reused).
   r1      LoRA r = 4 and 64 (alpha = 2r) x 0.6B and 1.7B x seeds 1-3.
   s1      4B x {lora, rslora, dora, qlora} x seeds 1-3.
+  p2      Paper 2 grid (vault: 4 Experiments/P2-M1): LoRA r16 at 2e-3, cells t_r, n, n_r (data/p2/<cell>/)
+          x 0.6B and 1.7B x seeds 1-3, configs/p2_lora.yaml; evaluated on the Paper 1 tasks plus native.
+  p2native  the native prompt set for the reused runs: cell T (p1 LoRA r16 2e-3), the 5e-4 comparator and
+          the untuned bf16 bases, at 0.6B and 1.7B.
 Every trained run except the learning-rate candidates that were not chosen is then evaluated.
 Finished work is skipped (train_sft.py and run_eval.py both check the record), so the queue can be
 re-run after a crash. --shard i/n runs every n-th job, for several instances working on one phase.
@@ -60,13 +64,33 @@ def train(model, method, lr, seed, log, rank=16):
     return sh(cmd, log)
 
 
-def evaluate(rid, log):
+def evaluate(rid, log, tasks=None):
     rec = record(rid)
     if rec is None:
         return 1
-    if rec.get('status') == 'evaluated':
+    if tasks is None and rec.get('status') == 'evaluated':
         return 0
-    return sh(PY + ['scripts/eval/run_eval.py', '--run', rid], log)
+    if tasks and all(t in (rec.get('metrics') or {}) for t in tasks):
+        return 0
+    return sh(PY + ['scripts/eval/run_eval.py', '--run', rid] + (['--tasks', ','.join(tasks)] if tasks else []), log)
+
+
+P2_CELLS = ['t_r', 'n', 'n_r']
+P2_LR = 2e-3
+P2_TASKS = ['kazmmlu', 'belebele', 'flores_en_kk', 'flores_kk_en', 'heldout', 'lcb', 'native']
+
+
+def p2_run_id(model, cell, seed):
+    return f'p2-{model}-{cell}-lora-r16-lr{lr_tag(P2_LR)}-s{seed}'
+
+
+def p2_jobs():
+    return [(s, c, sd) for s in ('0.6b', '1.7b') for c in P2_CELLS for sd in SEEDS]
+
+
+def p2_native_jobs():
+    runs = [run_id(s, 'lora', 16, lr, sd) for s in ('0.6b', '1.7b') for lr in (2e-3, 5e-4) for sd in SEEDS]
+    return [('run', r) for r in runs] + [('base', s) for s in ('0.6b', '1.7b')]
 
 
 def val_loss(rid):
@@ -144,11 +168,20 @@ class Shard:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1'])
+    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1', 'p2', 'p2native'])
     parser.add_argument('--shard', default='0/1')
     parser.add_argument('--dry-run', action='store_true', help='print the job list and exit')
     args = parser.parse_args()
     shard = Shard(args.shard)
+    if args.dry_run and args.phase == 'p2':
+        for s, c, sd in shard(p2_jobs()):
+            print(p2_run_id(s, c, sd), (record(p2_run_id(s, c, sd)) or {}).get('status', 'todo'))
+        return
+    if args.dry_run and args.phase == 'p2native':
+        for kind, x in shard(p2_native_jobs()):
+            rid = x if kind == 'run' else f'p1-{x}-untuned'
+            print(rid, 'native' in ((record(rid) or {}).get('metrics') or {}))
+        return
     if args.dry_run:
         jobs = ([('0.6b', m, 16, 1, lr) for m in METHODS for lr in grid()] if args.phase == 'lrpick' else
                 [(s, m, r, sd, chosen(m)) for s, m, r, sd in grid_jobs(args.phase)])
@@ -163,6 +196,23 @@ def main():
     with log_path.open('a', encoding='utf-8') as log:
         if args.phase == 'lrpick':
             lrpick(log, shard)
+        elif args.phase == 'p2':
+            for s, c, sd in shard(p2_jobs()):
+                rid = p2_run_id(s, c, sd)
+                code = sh(PY + ['scripts/train_sft.py', '--config', 'configs/p2_lora.yaml', '--model', s,
+                                '--lr', P2_LR, '--seed', sd, '--rank', 16, '--data', c], log)
+                if code != 0 or evaluate(rid, log, P2_TASKS) != 0:
+                    failed.append(rid)
+        elif args.phase == 'p2native':
+            for kind, x in shard(p2_native_jobs()):
+                if kind == 'run':
+                    code = evaluate(x, log, ['native'])
+                else:
+                    rid = f'p1-{x}-untuned'
+                    done = 'native' in ((record(rid) or {}).get('metrics') or {})
+                    code = 0 if done else sh(PY + ['scripts/eval/run_eval.py', '--base', x, '--tasks', 'native'], log)
+                if code != 0:
+                    failed.append(x)
         else:
             for s, m, r, sd in shard(grid_jobs(args.phase)):
                 lr = chosen(m)

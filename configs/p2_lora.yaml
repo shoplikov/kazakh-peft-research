@@ -1,0 +1,11 @@
+# Paper 2 cells T+R, N and N+R (vault: Decision Log 2026-11-30 "Paper 2 max_length"; 4 Experiments/P2-M1).
+# The Paper 1 LoRA recipe (p1_base.yaml) with two memory settings changed, so no Paper 2 row is truncated:
+# the longest row in any Paper 2 pool is 2,910 tokens (Paper 1 truncated 0.34% of rows at 1,024).
+# micro_batch 2 keeps a micro-batch at <= 6,144 tokens (Paper 1: 8 x 1,024); effective batch stays 32 and
+# the loss is the token mean over the effective batch, so the optimization is unchanged.
+method: lora
+max_length: 3072
+micro_batch:
+  0.6b: 2
+  1.7b: 2
+  4b: 1
