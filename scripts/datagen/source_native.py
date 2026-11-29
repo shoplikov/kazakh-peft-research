@@ -7,7 +7,8 @@ Sources (Decision Log 2026-11-29 "Paper 2 native sources"):
   fineweb-test   FineWeb-2 kaz_Cyrl test split (native prompt set only; never trained on)
   crawl:DIR      kk pages of a crawl_domain.py crawl, e.g. crawl:data/raw/crawl/primeminister
 
-Documents shorter than MIN_DOC_CHARS are skipped (short_doc). The rest are shuffled (seeded); heading and
+Hub sources: parquet files are taken in a seeded order and their rows read in file order until --max-docs
+documents are collected. Documents shorter than MIN_DOC_CHARS are skipped (short_doc). The rest are shuffled (seeded); heading and
 list lines are dropped, and the text is cut into passages on paragraph boundaries (MIN_CHARS..MAX_CHARS,
 at most PER_DOC per document). A passage is kept only if, in order (first failure is the reason):
   length      outside MIN_CHARS..MAX_CHARS after merging paragraphs
@@ -134,15 +135,16 @@ def hf_docs(source: str, max_docs: int, seed: int = SEED):
     rng = random.Random(seed)
     rng.shuffle(files)
     docs, used = [], []
-    for f in files:
+    for f in files:  # files in seeded order; rows streamed in batches (a FineWeb-2 file does not fit in 16 GB RAM)
         path = hf_hub_download(repo, f, repo_type='dataset', revision=rev)
         used.append(f)
-        t = pq.read_table(path, columns=None)
-        cols = t.column_names
-        ids = t.column('id').to_pylist()
-        urls = t.column('url').to_pylist() if 'url' in cols else [''] * len(ids)
-        texts = t.column('text').to_pylist()
-        docs.extend(zip(ids, urls, texts))
+        pf = pq.ParquetFile(path)
+        cols = [c for c in ('id', 'url', 'text') if c in pf.schema_arrow.names]
+        for batch in pf.iter_batches(batch_size=2000, columns=cols):
+            d = batch.to_pydict()
+            docs.extend(zip(d['id'], d.get('url', [''] * len(d['id'])), d['text']))
+            if len(docs) >= max_docs:
+                break
         if len(docs) >= max_docs:
             break
     rng.shuffle(docs)
