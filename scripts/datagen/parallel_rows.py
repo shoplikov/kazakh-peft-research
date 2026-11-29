@@ -3,11 +3,15 @@
 sources": parallel pairs enter N only in the directions with Kazakh output, en->kk and ru->kk).
 
 Input: data/raw/crawl/<site>/aligned.jsonl from `crawl_domain.py align` ({"id", "kk": {...}, "ru"?, "en"?},
-each {"url", "title", "text"}). Paragraph alignment is conservative:
-  para_count   the two versions have a different number of paragraphs -> the page pair is skipped
-  ratio        a paragraph pair whose Kazakh/source length ratio is outside RATIO[src] breaks the segment
-  src_langid   the source paragraph is not in the source language (GlotLID)
-Consecutive aligned paragraph pairs are merged into segments of MIN_CHARS..MAX_CHARS source characters.
+each {"url", "title", "text"}). Paragraphs are aligned by length with a Gale-Church-style dynamic program
+(Gale & Church 1993: beads 1:1, 1:2, 2:1, 1:0, 0:1 with their prior costs; match cost -log P(|delta|),
+delta = (len_kk - MU*len_src) / sqrt(S2 * len_src)). Then:
+  skip         an unmatched paragraph (footer, caption) breaks the segment
+  ratio        a bead whose Kazakh/source length ratio is outside RATIO[src] breaks the segment
+  merge_part   in a 1:2 / 2:1 bead a part is shorter than MIN_MERGE_PART of the single side (stray caption)
+  numbers      the multiset of digit groups differs between the two sides (misalignment guard)
+  src_langid   the source side is not in the source language (GlotLID)
+Consecutive good beads are merged into segments of MIN_CHARS..MAX_CHARS source characters.
 Each segment becomes one row; the instruction is drawn (seeded) from TEMPLATES, which differ from the
 FLORES+ evaluation template (scripts/eval/gen.py TRANSLATE) in wording. filter.py runs afterwards
 (Kazakh output langid, analyzer, dedup, contamination).
@@ -30,6 +34,10 @@ from common import DATA, read_jsonl, sha256_file, write_json, write_jsonl  # noq
 SEED = 20261129
 MIN_CHARS, MAX_CHARS = 150, 1500
 RATIO = {'ru': (0.6, 1.6), 'en': (0.8, 2.0)}  # len(kk) / len(source), per paragraph
+MU = {'ru': 1.0, 'en': 1.2}  # expected len(kk) / len(source)
+MIN_MERGE_PART = 0.30
+S2 = 6.8  # Gale & Church variance per character
+BEAD_COST = {(1, 1): 0.12, (1, 2): 2.42, (2, 1): 2.42, (1, 0): 4.61, (0, 1): 4.61}  # -ln of their bead priors
 GLOT = {'ru': 'rus_Cyrl', 'en': 'eng_Latn'}
 TEMPLATES = {  # instruction only; the source text goes into "input"
     'en': ['Мына ағылшынша мәтінді қазақ тіліне аударыңыз.',
@@ -51,12 +59,44 @@ def paragraphs(text: str) -> list[str]:
     return [p.strip() for p in re.split(r'\n+', text or '') if p.strip()]
 
 
+def align_paragraphs(pk: list[str], ps: list[str], mu: float) -> list[tuple[list[str], list[str]]]:
+    """Minimum-cost bead sequence over the two paragraph lists (lengths only)."""
+    import math
+    INF = float('inf')
+    n, m = len(pk), len(ps)
+    cost = [[INF] * (m + 1) for _ in range(n + 1)]
+    back = [[None] * (m + 1) for _ in range(n + 1)]
+    cost[0][0] = 0.0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if cost[i][j] == INF:
+                continue
+            for (di, dj), pen in BEAD_COST.items():
+                ii, jj = i + di, j + dj
+                if ii > n or jj > m:
+                    continue
+                c = pen
+                if di and dj:
+                    lk = sum(len(x) for x in pk[i:ii]) + 1
+                    ls = sum(len(x) for x in ps[j:jj]) + 1
+                    delta = abs(lk - mu * ls) / math.sqrt(S2 * ls)
+                    c += -math.log(max(1e-12, math.erfc(delta / math.sqrt(2))))  # 2 * (1 - Phi(delta))
+                if cost[i][j] + c < cost[ii][jj]:
+                    cost[ii][jj] = cost[i][j] + c
+                    back[ii][jj] = (i, j)
+    beads, i, j = [], n, m
+    while (i, j) != (0, 0):
+        pi, pj = back[i][j]
+        beads.append((pk[pi:i], ps[pj:j]))
+        i, j = pi, pj
+    return beads[::-1]
+
+
 def segments(kk: str, src: str, lang: str, langid=None, reasons: Counter | None = None) -> list[tuple[str, str]]:
-    """Aligned (kk, source) segments of one page pair; empty if the paragraph counts differ."""
+    """Aligned (kk, source) segments of one page pair."""
     reasons = reasons if reasons is not None else Counter()
     pk, ps = paragraphs(kk), paragraphs(src)
-    if not pk or len(pk) != len(ps):
-        reasons['para_count'] += 1
+    if not pk or not ps:
         return []
     lo, hi = RATIO[lang]
     out, cur_k, cur_s = [], [], []
@@ -70,10 +110,17 @@ def segments(kk: str, src: str, lang: str, langid=None, reasons: Counter | None 
         cur_k.clear()
         cur_s.clear()
 
-    for k, s in zip(pk, ps):
+    for bk, bs in align_paragraphs(pk, ps, MU[lang]):
+        k, s = '\n'.join(bk), '\n'.join(bs)
         bad = None
-        if not lo <= len(k) / len(s) <= hi:
+        if not bk or not bs:
+            bad = 'skip'
+        elif not lo <= len(k) / len(s) <= hi:
             bad = 'ratio'
+        elif len(bk) + len(bs) == 3 and min(map(len, bk + bs)) < MIN_MERGE_PART * max(map(len, bk + bs)):
+            bad = 'merge_part'
+        elif sorted(re.findall(r'\d+', k)) != sorted(re.findall(r'\d+', s)):
+            bad = 'numbers'
         elif langid is not None and langid(s) != GLOT[lang]:
             bad = 'src_langid'
         if bad:

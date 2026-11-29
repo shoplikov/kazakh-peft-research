@@ -223,15 +223,18 @@ if __name__ == '__main__':
 class ParallelTest(unittest.TestCase):
     def test_segments_and_rows(self):
         import parallel_rows as P
-        kk = 'А' * 200 + '\n' + 'Б' * 210 + '\n' + 'В' * 50
-        ru = 'а' * 190 + '\n' + 'б' * 200 + '\n' + 'в' * 200  # third pair: bad ratio
+        kk = 'А' * 200 + '\n' + 'Б' * 410 + '\n' + 'В' * 50
+        ru = 'а' * 190 + '\n' + 'б' * 400 + '\n' + 'в' * 200  # third pair: bad ratio
         r = Counter()
         segs = P.segments(kk, ru, 'ru', reasons=r)
         self.assertEqual(len(segs), 1)
-        self.assertEqual(segs[0][0].count('\n'), 1)  # first two paragraphs merged
-        self.assertEqual(r['ratio'], 1)
-        self.assertEqual(P.segments('a\nb', 'a', 'ru', reasons=r), [])
-        self.assertEqual(r['para_count'], 1)
+        self.assertEqual(segs[0][0].count('\n'), 0)  # 'А' alone; 'Б'+'В' vs 'б' is a merge with a stray part
+        self.assertEqual(r['merge_part'] + r['ratio'], 1)
+        beads = P.align_paragraphs(['x' * 391, 'y' * 139], ['x' * 60, 'x' * 330, 'y' * 141], 1.0)
+        self.assertEqual([(len(k), len(s)) for k, s in beads], [(1, 2), (1, 1)])  # a 1:2 split is found
+        r2 = Counter()
+        self.assertEqual(P.segments('Б' * 300 + ' 2019 5', 'б' * 300 + ' 2019 6', 'ru', reasons=r2), [])
+        self.assertEqual(r2['numbers'], 1)
         g = {'id': 'x', 'kk': {'url': 'u', 'text': kk}, 'ru': {'url': 'v', 'text': ru}}
         rows, reasons = P.build([g])
         self.assertEqual(len(rows), 1)
