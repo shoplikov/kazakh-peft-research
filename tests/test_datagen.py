@@ -59,6 +59,20 @@ class MixTest(unittest.TestCase):
         rows2, _ = mix.build(kk, rp, 0.2, count, budget=5000)
         self.assertEqual([r['id'] for r in rows], [r['id'] for r in rows2])
 
+    def test_parallel_cap_same_rows(self):
+        count = lambda r: r['n']
+        kk = [{'id': f'k{i}', 'n': 10} for i in range(1000)]
+        rp = [{'id': f'r{i}', 'n': 10} for i in range(1000)]
+        par = [{'id': f'p{i}', 'n': 10} for i in range(1000)]
+        n, st = mix.build(kk, [], 0.0, count, budget=5000, parallel_pool=par, parallel_cap=0.2)
+        nr, st2 = mix.build(kk, rp, 0.2, count, budget=5000, parallel_pool=par, parallel_cap=0.2)
+        self.assertAlmostEqual(st['parallel_share_actual'], 0.2)
+        self.assertEqual(st2['tokens_total'], 5000)
+        pick = lambda rows, c: sorted(r['id'] for r in rows if r['id'][0] == c)
+        self.assertEqual(pick(n, 'p'), pick(nr, 'p'))  # same parallel rows in N and N+R
+        tr, _ = mix.build(kk, rp, 0.2, count, budget=5000)
+        self.assertEqual(pick(tr, 'r'), pick(nr, 'r'))  # same replay rows in T+R and N+R
+
     def test_small_pool_fails(self):
         with self.assertRaises(ValueError):
             mix.build([{'n': 10}] * 10, [], 0.0, lambda r: r['n'], budget=5000)
@@ -204,3 +218,27 @@ class ReplayTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ParallelTest(unittest.TestCase):
+    def test_segments_and_rows(self):
+        import parallel_rows as P
+        kk = 'А' * 200 + '\n' + 'Б' * 210 + '\n' + 'В' * 50
+        ru = 'а' * 190 + '\n' + 'б' * 200 + '\n' + 'в' * 200  # third pair: bad ratio
+        r = Counter()
+        segs = P.segments(kk, ru, 'ru', reasons=r)
+        self.assertEqual(len(segs), 1)
+        self.assertEqual(segs[0][0].count('\n'), 1)  # first two paragraphs merged
+        self.assertEqual(r['ratio'], 1)
+        self.assertEqual(P.segments('a\nb', 'a', 'ru', reasons=r), [])
+        self.assertEqual(r['para_count'], 1)
+        g = {'id': 'x', 'kk': {'url': 'u', 'text': kk}, 'ru': {'url': 'v', 'text': ru}}
+        rows, reasons = P.build([g])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['input'], segs[0][1])
+        self.assertEqual(rows[0]['lang'], 'kk')
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'eval'))
+        from gen import TRANSLATE
+        evals = {t.split('\n')[0] for t in TRANSLATE.values()}
+        for lang in P.TEMPLATES:
+            self.assertFalse(set(P.TEMPLATES[lang]) & evals)

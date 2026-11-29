@@ -8,6 +8,7 @@ share the tokenizer). The cell is accepted only if its total is within TOLERANCE
 
 Writes data/p2/<name>/train.jsonl and data/p2/<name>/manifest.json.
 Usage: python -I scripts/datagen/mix.py NAME --kk POOL.jsonl [--replay POOL.jsonl --replay-share 0.2]
+       [--parallel POOL.jsonl --parallel-cap 0.2]
 """
 from __future__ import annotations
 
@@ -41,18 +42,25 @@ def take(pool: list[dict], target: int, count, rng: random.Random) -> tuple[list
     return out, total
 
 
-def build(kk_pool, replay_pool, replay_share: float, count, budget: int = BUDGET, seed: int = MIX_SEED):
+def build(kk_pool, replay_pool, replay_share: float, count, budget: int = BUDGET, seed: int = MIX_SEED,
+          parallel_pool=None, parallel_cap: float = 0.0):
+    """Replay rows are drawn first (rng from seed), so T+R and N+R get the same replay rows; parallel rows
+    (N cells) are drawn with their own rng (seed + 1) up to parallel_cap x budget, so N and N+R get the same
+    parallel rows; the Kazakh pool fills the rest."""
     rng = random.Random(seed)
     replay_target = round(budget * replay_share)
     replay, rt = take(replay_pool, replay_target, count, rng) if replay_share else ([], 0)
-    kk, kt = take(kk_pool, budget - rt, count, rng)
-    rows = kk + replay
+    par, pt = (take(parallel_pool, round(budget * parallel_cap), count, random.Random(seed + 1))
+               if parallel_pool and parallel_cap else ([], 0))
+    kk, kt = take(kk_pool, budget - rt - pt, count, rng)
+    rows = kk + par + replay
     rng.shuffle(rows)
-    total = kt + rt
+    total = kt + pt + rt
     if abs(total - budget) > TOLERANCE * budget:
         raise ValueError(f'cell has {total} tokens, budget {budget} ± {TOLERANCE:.0%}: pool too small')
-    return rows, {'tokens_total': total, 'tokens_kk_pool': kt, 'tokens_replay': rt,
-                  'replay_share_actual': rt / total if total else 0.0}
+    return rows, {'tokens_total': total, 'tokens_kk_pool': kt, 'tokens_parallel': pt, 'tokens_replay': rt,
+                  'replay_share_actual': rt / total if total else 0.0,
+                  'parallel_share_actual': pt / total if total else 0.0}
 
 
 def qwen_counter():
@@ -74,11 +82,15 @@ def main() -> None:
     ap.add_argument('--kk', type=Path, required=True, help='filtered Kazakh pool (generated, parallel or translated)')
     ap.add_argument('--replay', type=Path, help='filtered Russian/English pool')
     ap.add_argument('--replay-share', type=float, default=0.0)
+    ap.add_argument('--parallel', type=Path, help='filtered translation-row pool (N cells)')
+    ap.add_argument('--parallel-cap', type=float, default=0.2, help='max share of the budget for --parallel rows')
     a = ap.parse_args()
     if a.replay_share and not a.replay:
         raise SystemExit('--replay-share needs --replay')
     count, pin = qwen_counter()
-    rows, stats = build(read_jsonl(a.kk), read_jsonl(a.replay) if a.replay else [], a.replay_share, count)
+    rows, stats = build(read_jsonl(a.kk), read_jsonl(a.replay) if a.replay else [], a.replay_share, count,
+                        parallel_pool=read_jsonl(a.parallel) if a.parallel else None,
+                        parallel_cap=a.parallel_cap if a.parallel else 0.0)
     out = DATA / 'p2' / a.name
     write_jsonl(out / 'train.jsonl', rows)
     write_json(out / 'manifest.json', {
@@ -89,6 +101,8 @@ def main() -> None:
         'rows_by_task': dict(Counter(r.get('task', '') for r in rows)),
         'kk_pool': {'path': str(a.kk), 'sha256': sha256_file(a.kk)},
         'replay_pool': {'path': str(a.replay), 'sha256': sha256_file(a.replay)} if a.replay else None,
+        'parallel_pool': ({'path': str(a.parallel), 'sha256': sha256_file(a.parallel), 'cap': a.parallel_cap}
+                          if a.parallel else None),
         'tokenizer': pin, 'train_sha256': sha256_file(out / 'train.jsonl')})
     print(stats)
 
