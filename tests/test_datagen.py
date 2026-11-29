@@ -154,5 +154,28 @@ class CrawlTest(unittest.TestCase):
         self.assertEqual(C.item_id('https://pm.kz/news/some-slug-32160', ip2), 'news32160')
 
 
+class NativeTest(unittest.TestCase):
+    def test_chunks_and_select(self):
+        import source_native as S
+        para = (KK + ' ') * 4  # ~300 chars
+        doc = '\n\n'.join([para.strip()] * 1 + [para.strip() + ' Екі.', para.strip() + ' Үш.', 'x' * 3000])
+        cs = S.chunks(doc)
+        self.assertTrue(all(S.MIN_CHARS <= len(c) <= S.MAX_CHARS for c in cs))
+        self.assertEqual(S.shape_reason('1 2 3 ' * 100), 'letters')
+        self.assertEqual(S.shape_reason('\n'.join(['Басты бет.'] * 3 + [KK * 6])), 'boilerplate')
+        docs = [('d1', '', doc, 'wiki'), ('d2', '', doc, 'wiki'), ('d3', '', 'This is English. ' * 40, 'wiki')]
+        self.assertTrue(S.is_heading('Сыртқы сілтемелер'))
+        self.assertFalse(S.is_heading('Астана — астана.'))
+        self.assertEqual(S.select([('s', '', KK, 'wiki')], 5, langid, lambda t: 1.0, None)[1]['short_doc'], 1)
+        kept, reasons = S.select(docs, 10, langid, lambda t: 1.0, None, min_doc_chars=0)
+        self.assertEqual(len({p['text'] for p in kept}), len(kept))
+        self.assertGreater(reasons['exact_dup'], 0)
+        self.assertGreater(reasons['langid'], 0)
+        self.assertTrue(all(p['source'] == 'wiki' for p in kept))
+        k2, r2 = S.select(docs, 10, langid, lambda t: 0.5, None, min_doc_chars=0)
+        self.assertEqual(k2, [])
+        self.assertGreater(r2['analyzer'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()
