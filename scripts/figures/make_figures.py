@@ -24,23 +24,24 @@ ROOT = Path(__file__).resolve().parents[2]
 VAULT_ASSETS = Path.home() / 'Notes' / 'Thesis' / 'Assets' / 'Paper 1'
 
 # fixed categorical order (validated palette, slots 1-4); shape is the secondary encoding
-METHODS = [('lora', 'LoRA', '#257de0', 'o'), ('rslora', 'rsLoRA', '#f47230', 's'),
-           ('dora', 'DoRA', '#00b894', '^'), ('qlora', 'QLoRA', '#f2a600', 'D')]
+# shape and fill (filled/open) keep methods apart in grayscale; colour is the redundant encoding
+METHODS = [('lora', 'LoRA', '#257de0', 'o', True), ('rslora', 'rsLoRA', '#f47230', 's', False),
+           ('dora', 'DoRA', '#00b894', '^', True), ('qlora', 'QLoRA', '#b07800', 'D', False)]
 MC = [('kazmmlu_acc', 'KazMMLU'), ('belebele_kk_acc', 'Belebele kk'), ('belebele_ru_acc', 'Belebele ru'),
       ('belebele_en_acc', 'Belebele en')]
 GEN = [('flores_en_kk_chrfpp', 'FLORES en→kk'), ('flores_kk_en_chrfpp', 'FLORES kk→en'),
        ('heldout_chrf', 'Held-out chrF'), ('fidelity_kaz', 'Kazakh fidelity'),
        ('apertium_relative', 'Apertium acc.'), ('lcb_lpr', 'LCB LPR ru/en')]
 SCALES = [('0.6b', 'Qwen3-0.6B'), ('1.7b', 'Qwen3-1.7B'), ('4b', 'Qwen3-4B-Instruct')]
-F2_METRICS = [('flores_en_kk_chrfpp', 'FLORES en→kk chrF++', '#257de0', 'o'),
-              ('lcb_lpr', 'LCB line pass rate', '#f47230', 's'),
-              ('belebele_ru_acc', 'Belebele ru', '#00b894', '^'),
-              ('belebele_en_acc', 'Belebele en', '#f2a600', 'D')]
+F2_METRICS = [('flores_en_kk_chrfpp', 'FLORES en→kk chrF++', '#257de0', 'o', '-'),
+              ('lcb_lpr', 'LCB line pass rate', '#f47230', 's', '--'),
+              ('belebele_ru_acc', 'Belebele ru', '#00b894', '^', ':'),
+              ('belebele_en_acc', 'Belebele en', '#b07800', 'D', '-.')]
 TEXT, MUTED, GRID = '#191919', '#666666', '#e6e6e6'
 
 
 def style():
-    plt.rcParams.update({'font.family': 'serif', 'font.size': 7, 'axes.edgecolor': MUTED,
+    plt.rcParams.update({'font.family': 'serif', 'font.size': 8, 'axes.edgecolor': MUTED,
                          'axes.labelcolor': TEXT, 'xtick.color': MUTED, 'ytick.color': MUTED,
                          'axes.spines.top': False, 'axes.spines.right': False, 'axes.grid': True,
                          'axes.grid.axis': 'y', 'grid.color': GRID, 'grid.linewidth': 0.5,
@@ -57,7 +58,7 @@ def f1(df: pd.DataFrame, out: Path) -> Path | None:
     width = 0.18
     for ax, (key, label) in zip(axes[:, 0], scales):
         sub = df[(df['model_key'] == key) & (df['rank'] == 16)]
-        for j, (method, mlabel, colour, marker) in enumerate(METHODS):
+        for j, (method, mlabel, colour, marker, filled) in enumerate(METHODS):
             rows = sub[sub['method'] == method].set_index('metric')
             xs, ys, lo, hi = [], [], [], []
             for i, (metric, _) in enumerate(metrics):
@@ -68,12 +69,13 @@ def f1(df: pd.DataFrame, out: Path) -> Path | None:
                     lo.append(r['delta'] - r['ci_low'])
                     hi.append(r['ci_high'] - r['delta'])
             if xs:
-                ax.errorbar(xs, ys, yerr=[lo, hi], fmt=marker, ms=3.5, color=colour, ecolor=colour,
-                            elinewidth=0.8, capsize=0, mec='white', mew=0.4, label=mlabel)
+                ax.errorbar(xs, ys, yerr=[lo, hi], fmt=marker, ms=4, color=colour, ecolor=colour,
+                            elinewidth=0.8, capsize=0, mec=colour, mew=0.9,
+                            mfc=colour if filled else 'white', label=mlabel)
         ax.axhline(0, color=MUTED, lw=0.6)
         ax.axvline(len(MC) - 0.5, color=GRID, lw=0.8)
         ax.set_ylabel('Change vs untuned\n(points)')
-        ax.set_title(label, loc='left', fontsize=7, color=TEXT)
+        ax.set_title(label, loc='left', fontsize=8, color=TEXT)
     axes[-1, 0].set_xticks(range(len(metrics)))
     axes[-1, 0].set_xticklabels([m[1] for m in metrics], rotation=30, ha='right')
     handles, labels = axes[0, 0].get_legend_handles_labels()
@@ -94,19 +96,19 @@ def f2(df: pd.DataFrame, out: Path) -> Path | None:
                              sharey=True, squeeze=False)
     for ax, (key, label) in zip(axes[0], scales):
         sub = lora[lora['model_key'] == key]
-        for metric, mlabel, colour, marker in F2_METRICS:
+        for metric, mlabel, colour, marker, ls in F2_METRICS:
             rows = sub[sub['metric'] == metric].sort_values('rank')
             if rows.empty:
                 continue
             ax.errorbar(rows['rank'], rows['delta'], yerr=[rows['delta'] - rows['ci_low'], rows['ci_high'] - rows['delta']],
-                        fmt=f'-{marker}', ms=3.5, lw=1.2, color=colour, elinewidth=0.8, capsize=0,
-                        mec='white', mew=0.4, label=mlabel)
+                        fmt=marker, ls=ls, ms=4, lw=1.2, color=colour, elinewidth=0.8, capsize=0,
+                        mec=colour, mew=0.9, mfc='white', label=mlabel)
         ax.axhline(0, color=MUTED, lw=0.6)
         ax.set_xscale('log', base=2)
         ax.set_xticks([4, 16, 64])
         ax.set_xticklabels(['4', '16', '64'])
         ax.set_xlabel('LoRA rank r (alpha = 2r)')
-        ax.set_title(label, loc='left', fontsize=7, color=TEXT)
+        ax.set_title(label, loc='left', fontsize=8, color=TEXT)
     axes[0, 0].set_ylabel('Change vs untuned (points)')
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='upper center', ncol=4, bbox_to_anchor=(0.5, 1.0))
