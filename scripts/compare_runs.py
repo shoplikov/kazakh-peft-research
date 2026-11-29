@@ -7,6 +7,8 @@
 - variants.csv: per variant (size, method, rank, learning rate), mean and SD over seeds, and the change
   versus untuned pooled over seeds (same resampled items for every seed and for the base), with its CI,
   its threshold, and whether the claim rule holds (CI excludes 0 and |change| >= threshold).
+With --base untuned-4bit --methods qlora (exploratory, Decision Log 2026-11-29 sensitivity batch) the base is
+p1-<size>-untuned-4bit and the outputs are deltas_untuned-4bit.csv and variants_untuned-4bit.csv (runs.csv untouched).
 Smoke runs (record has smoke=True) are ignored. Never invents a score: a missing file is a missing cell.
 """
 from __future__ import annotations
@@ -120,8 +122,8 @@ def headline(rec: dict) -> dict:
     return {k: _dig(m, v) for k, v in pairs.items()}
 
 
-def base_id(rec: dict, recs: dict) -> str | None:
-    rid = f"p1-{rec['model_key']}-untuned"
+def base_id(rec: dict, recs: dict, base: str = 'untuned') -> str | None:
+    rid = f"p1-{rec['model_key']}-{base}"
     return rid if rid in recs else None
 
 
@@ -138,7 +140,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--root', type=Path, default=RESULTS)
     parser.add_argument('--n-boot', type=int, default=M.N_BOOT)
+    parser.add_argument('--base', default='untuned', help='base run suffix, e.g. untuned-4bit')
+    parser.add_argument('--methods', default='', help='comma list of methods to include (default: all)')
     args = parser.parse_args()
+    only = set(filter(None, args.methods.split(',')))
+    suffix = '' if args.base == 'untuned' else f'_{args.base}'
     recs = load_records(args.root)
     if not recs:
         print(f'no evaluated runs under {args.root}')
@@ -156,7 +162,8 @@ def main() -> None:
                'instance': _dig(rec, ['hardware', 'aws_instance_type']), 'git_commit': rec.get('git_commit')}
         row.update(headline(rec))
         runs.append(row)
-    write_csv(args.root / 'summary' / 'runs.csv', runs)
+    if not suffix:
+        write_csv(args.root / 'summary' / 'runs.csv', runs)
 
     cache: dict = {}
 
@@ -167,8 +174,8 @@ def main() -> None:
 
     deltas, groups = [], {}
     for rid, rec in recs.items():
-        bid = base_id(rec, recs)
-        if rec['method'].startswith('untuned') or bid is None:
+        bid = base_id(rec, recs, args.base)
+        if rec['method'].startswith('untuned') or bid is None or (only and rec['method'] not in only):
             continue
         groups.setdefault((rec['model_key'], rec['method'], rec.get('rank'), rec.get('lr')), []).append(rid)
         for metric in METRICS:
@@ -181,12 +188,12 @@ def main() -> None:
             deltas.append({'run_id': rid, 'base_run': bid, 'metric': metric, 'value': b[2](b[1]),
                            'base_value': a[2](a[1]), **{k: boot[k] for k in ('delta', 'ci_low', 'ci_high')}})
     if deltas:
-        write_csv(args.root / 'summary' / 'deltas.csv', deltas)
+        write_csv(args.root / 'summary' / f'deltas{suffix}.csv', deltas)
 
     variants = []
     for (size, method, rank, lr), rids in sorted(groups.items(), key=lambda kv: str(kv[0])):
         rids = sorted(rids, key=lambda r: recs[r].get('seed') or 0)
-        bid = base_id(recs[rids[0]], recs)
+        bid = base_id(recs[rids[0]], recs, args.base)
         for metric, (_, _, _, thr, role) in METRICS.items():
             per = [stats(r, metric) for r in rids]
             base = stats(bid, metric)
@@ -203,7 +210,7 @@ def main() -> None:
                 'ci_high': boot['ci_high'], 'threshold': thr,
                 'claim_rule_met': (excl and abs(boot['delta']) >= thr) if thr is not None else None})
     if variants:
-        write_csv(args.root / 'summary' / 'variants.csv', variants)
+        write_csv(args.root / 'summary' / f'variants{suffix}.csv', variants)
     print(f'runs={len(runs)} deltas={len(deltas)} variant-metrics={len(variants)} -> {args.root / "summary"}')
 
 
