@@ -85,5 +85,71 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual([m['role'] for m in msgs], ['system', 'user'])
 
 
+class CrawlTest(unittest.TestCase):
+    def test_lang_and_key(self):
+        import crawl_domain as C
+        pm = 'https://primeminister.kz/kz/news/olzhas-bektenov-kezdesti-32160'
+        gv = 'https://www.gov.kz/org/mti/press/article/details/817?lang=kk'
+        self.assertEqual(C.lang_of_url(pm), 'kk')
+        self.assertEqual(C.lang_of_url(gv), 'kk')
+        self.assertEqual(C.lang_of_url(gv.replace('=kk', '=en')), 'en')
+        self.assertIsNone(C.lang_of_url('https://primeminister.kz/about'))
+        self.assertEqual(C.align_key(gv), C.align_key(gv.replace('=kk', '=ru')))
+        self.assertEqual(C.norm_url('HTTPS://Primeminister.KZ//kz/news#top'), 'https://primeminister.kz/kz/news')
+
+    def test_parse_links_and_scope(self):
+        import re
+        import crawl_domain as C
+        html = ('<html lang="kk"><head><link rel="alternate" hreflang="ru" href="/ru/news/x-1">'
+                '<link rel="alternate" hreflang="kk-KZ" href="/kz/news/y-1"></head>'
+                '<body><a href="/kz/news/z-2#c">a</a><a href="mailto:a@b">m</a></body></html>')
+        links, alts, lang = C.parse_links(html, 'https://primeminister.kz/kz/news/y-1')
+        self.assertEqual(lang, 'kk')
+        self.assertEqual(links, ['https://primeminister.kz/kz/news/z-2'])
+        self.assertEqual(alts['ru'], 'https://primeminister.kz/ru/news/x-1')
+        allow = re.compile(r'/(kz|ru|en)/news/')
+        self.assertTrue(C.in_scope(links[0], 'primeminister.kz', allow))
+        self.assertFalse(C.in_scope('https://primeminister.kz/kz/news/a.pdf', 'primeminister.kz', allow))
+        self.assertFalse(C.in_scope('https://evil.kz/kz/news/a', 'primeminister.kz', allow))
+        idx = '<sitemapindex><sitemap><loc> https://primeminister.kz/sitemap_news_kz_1.xml </loc></sitemap></sitemapindex>'
+        self.assertEqual(C.sitemap_locs(idx), ['https://primeminister.kz/sitemap_news_kz_1.xml'])
+
+    def test_align_by_hreflang_key_and_langid(self):
+        import crawl_domain as C
+        kk, ru, en = 'https://pm.kz/kz/news/a-1', 'https://pm.kz/ru/news/b-1', 'https://pm.kz/en/news/c-1'
+        pages = [{'url': kk, 'status': 200, 'lang': 'kk', 'text': KK, 'alternates': {'ru': ru, 'en': en}},
+                 {'url': ru, 'status': 200, 'lang': 'ru', 'text': 'Казахстан — государство.', 'alternates': {}},
+                 {'url': en, 'status': 200, 'lang': 'en', 'text': 'Kazakhstan is a state.', 'alternates': {}},
+                 {'url': 'https://gov.kz/d/9?lang=kk', 'status': 200, 'lang': 'kk', 'text': KK},
+                 {'url': 'https://gov.kz/d/9?lang=en', 'status': 200, 'lang': 'en', 'text': 'Казахстан — государство.'},
+                 {'url': 'https://gov.kz/d/7?lang=kk', 'status': 200, 'lang': 'kk', 'text': KK}]
+        g = C.align(pages)
+        self.assertEqual(len(g), 2)
+        pm = next(x for x in g if x['kk']['url'] == kk)
+        self.assertEqual((pm['ru']['url'], pm['en']['url']), (ru, en))
+        g2 = C.align(pages, langid=langid)  # the gov.kz "en" page is Russian text: dropped, group gone
+        self.assertEqual([x['kk']['url'] for x in g2], [kk])
+
+    def test_siblings_and_item_guard(self):
+        import crawl_domain as C
+        self.assertEqual(C.siblings('https://primeminister.kz/kz/news/abc-32160'),
+                         ['https://primeminister.kz/ru/news/abc-32160', 'https://primeminister.kz/en/news/abc-32160'])
+        self.assertEqual(C.siblings('https://www.gov.kz/org/mti/press/article/details/817?lang=ru'),
+                         ['https://www.gov.kz/org/mti/press/article/details/817?lang=kk',
+                          'https://www.gov.kz/org/mti/press/article/details/817?lang=en'])
+        self.assertEqual(C.siblings('https://primeminister.kz/en/news/abc-1')[0], 'https://primeminister.kz/kk/news/abc-1')
+        ip = r'-(\d+)$'
+        pages = [{'url': 'https://pm.kz/kz/news/a-5', 'final_url': 'https://pm.kz/news/kk-slug-5', 'status': 200,
+                  'lang': 'kk', 'text': KK},
+                 {'url': 'https://pm.kz/ru/news/a-5', 'final_url': 'https://pm.kz/news/ru-slug-5', 'status': 200,
+                  'lang': 'ru', 'text': 'Казахстан — государство.'},
+                 {'url': 'https://pm.kz/en/news/a-5', 'final_url': 'https://pm.kz/en', 'status': 200,
+                  'lang': 'en', 'text': 'Homepage text in English.'}]
+        g = C.align(pages, item_pattern=ip)
+        self.assertEqual(len(g), 1)
+        self.assertIn('ru', g[0])
+        self.assertNotIn('en', g[0])  # redirected to the homepage: not a translation
+
+
 if __name__ == '__main__':
     unittest.main()

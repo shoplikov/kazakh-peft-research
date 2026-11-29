@@ -17,3 +17,4 @@ PyYAML
 pandas
 matplotlib
 pytest
+trafilatura==2.4.0
