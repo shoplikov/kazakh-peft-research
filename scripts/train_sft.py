@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import os
 import json
 import math
@@ -41,7 +42,7 @@ def load_config(args) -> dict:
     import yaml
     cfg = yaml.safe_load((ROOT / 'configs' / 'p1_base.yaml').read_text(encoding='utf-8'))
     cfg.update(yaml.safe_load(Path(args.config).read_text(encoding='utf-8')) or {})
-    for key in ('model', 'lr', 'seed', 'rank', 'alpha', 'max_steps', 'train_limit', 'micro_batch', 'tag'):
+    for key in ('model', 'lr', 'seed', 'rank', 'alpha', 'max_steps', 'train_limit', 'micro_batch', 'tag', 'data'):
         value = getattr(args, key, None)
         if value is not None:
             cfg[key] = value
@@ -57,6 +58,18 @@ def load_config(args) -> dict:
     return cfg
 
 
+def train_file(cfg: dict) -> Path:
+    if not cfg.get('data'):
+        return PROCESSED / 'train.jsonl'
+    if not re.fullmatch(r'[a-z0-9]+(?:[a-z0-9_]*[a-z0-9])?', cfg['data']):
+        raise ValueError('--data must be lowercase letters, digits and underscores')
+    return ROOT / 'data' / 'p2' / cfg['data'] / 'train.jsonl'
+
+
+def dataset_manifest(cfg: dict) -> Path:
+    return train_file(cfg).parent / 'manifest.json' if cfg.get('data') else ROOT / 'data' / 'manifest.json'
+
+
 def lr_tag(lr: float) -> str:
     """2e-4 -> '2e-4', 2.5e-5 -> '2.5e-5' (no rounding, so grid extensions never collide)."""
     mantissa, exponent = f'{lr:e}'.split('e')
@@ -65,6 +78,9 @@ def lr_tag(lr: float) -> str:
 
 def run_name(cfg: dict) -> str:
     lr = lr_tag(cfg['lr'])
+    if cfg.get('data'):  # Paper 2: training set under data/p2/<name>/
+        name = f"p2-{cfg['model']}-{cfg['data']}-{cfg['method']}-r{cfg['rank']}-lr{lr}-s{cfg['seed']}"
+        return name + (f"-{cfg['tag']}" if cfg.get('tag') else '')
     name = f"p1-{cfg['model']}-{cfg['method']}-r{cfg['rank']}-lr{lr}-s{cfg['seed']}"
     return name + (f"-{cfg['tag']}" if cfg.get('tag') else '')
 
@@ -145,6 +161,7 @@ def main() -> None:
     parser.add_argument('--max-steps', dest='max_steps', type=int, help='smoke tests only')
     parser.add_argument('--train-limit', dest='train_limit', type=int, help='smoke tests only')
     parser.add_argument('--tag', help='suffix for the run id (e.g. smoke)')
+    parser.add_argument('--data', help='Paper 2: train on data/p2/<name>/train.jsonl (validation split unchanged)')
     parser.add_argument('--out-root', type=Path, default=RESULTS)
     args = parser.parse_args()
     cfg = load_config(args)
@@ -165,7 +182,7 @@ def main() -> None:
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
     assert tokenizer.pad_token_id is not None and tokenizer.eos_token == '<|im_end|>'
 
-    train_path, val_path = PROCESSED / 'train.jsonl', PROCESSED / 'val.jsonl'
+    train_path, val_path = train_file(cfg), PROCESSED / 'val.jsonl'
     train_rows, val_rows = read_jsonl(train_path), read_jsonl(val_path)
     smoke = bool(cfg.get('train_limit') or cfg.get('max_steps'))
     if cfg.get('train_limit'):
@@ -221,7 +238,8 @@ def main() -> None:
     record = {
         'run_id': run_id, 'seed': cfg['seed'], 'model_id': model_id, 'model_key': cfg['model'],
         'base_revision': revision,
-        'dataset_revision': json.loads((ROOT / 'data' / 'manifest.json').read_text(encoding='utf-8')),
+        'dataset_revision': json.loads(dataset_manifest(cfg).read_text(encoding='utf-8')),
+        'train_data': cfg.get('data') or 'p1-translated',
         'method': cfg['method'], 'rank': cfg['rank'], 'alpha': cfg['alpha'], 'lr': cfg['lr'],
         'trainable_params': trainable, 'total_params': total,
         'train_tokens': tokens, 'train_loss_tokens': train_stats['loss_tokens'] if tokens else None,

@@ -107,6 +107,17 @@ class RunNameTest(unittest.TestCase):
         self.assertEqual(train_sft.lr_tag(2.5e-5), '2.5e-5')
         self.assertEqual(train_sft.lr_tag(2e-3), '2e-3')
 
+    def test_run_name_p1_unchanged_and_p2_data_prefix(self):
+        import train_sft
+        cfg = {'model': '0.6b', 'method': 'lora', 'rank': 16, 'lr': 2e-3, 'seed': 1}
+        self.assertEqual(train_sft.run_name(cfg), 'p1-0.6b-lora-r16-lr2e-3-s1')
+        self.assertEqual(train_sft.train_file(cfg), train_sft.PROCESSED / 'train.jsonl')
+        cfg['data'] = 'native_replay'
+        self.assertEqual(train_sft.run_name(cfg), 'p2-0.6b-native_replay-lora-r16-lr2e-3-s1')
+        self.assertEqual(train_sft.train_file(cfg).parts[-3:], ('p2', 'native_replay', 'train.jsonl'))
+        with self.assertRaises(ValueError):
+            train_sft.train_file({**cfg, 'data': '../x'})
+
 
 class BootstrapTest(unittest.TestCase):
     def test_identical_systems_give_zero(self):
