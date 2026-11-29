@@ -49,6 +49,14 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(r['agree'], 1)
         self.assertFalse(r['passes'])
 
+    def test_grade(self):
+        self.assertEqual(J.parse_score('Good.\nScore: 4'), 4)
+        self.assertEqual(J.parse_score('**Score:** 5'), 5)
+        self.assertIsNone(J.parse_score('Score: 7'))
+        m = J.grade_messages({'instruction': 'Сұрақ?', 'input': '', 'output': 'Жауап.'}, 'Мәтін.')
+        self.assertIn('(none)', m[0]['content'])
+        self.assertIn('Мәтін.', m[0]['content'])
+
     def test_prompt_shows_both_answers(self):
         m = J.messages('Сұрақ?', 'бірінші', '')
         self.assertIn('бірінші', m[0]['content'])

@@ -14,6 +14,10 @@ Subcommands
            Writes results/judge/<name>.json (scores and verdict counts) and the judgments under
            results/judge/<name>.judgments.jsonl (git-ignored with results/).
   pairs    Judge a validation file {"id", "prompt", "answer_a", "answer_b"} (the 60 pairs you rate).
+  grade    Pointwise quality score (1-5) for teacher-generated training rows, given the source passage: the
+           "judge score" filter of P2 data (Hypotheses, P6 design). Rows scoring below --min-score (default
+           MIN_GRADE, fixed before generation) are dropped. Writes OUT.jsonl (kept rows, with judge_score) and
+           OUT.grade.json (score histogram, counts, unparsed). An unparsable score drops the row.
   agree    Judge agreement with your ratings: share of your non-tie pairs where the judge picks the same answer
            (a judge tie counts as disagreement); P6 needs >= 0.65. Cohen's kappa over the three labels is
            descriptive.
@@ -21,6 +25,7 @@ Usage:
   python -I scripts/eval/judge.py compare JUDGE --a p2-0.6b-T-s1,... --b p2-0.6b-N-s1,... --name 0.6b_N_vs_T
   python -I scripts/eval/judge.py pairs JUDGE data/p2/rating/pairs.jsonl OUT.jsonl
   python -I scripts/eval/judge.py agree HUMAN.jsonl JUDGED.jsonl
+  python -I scripts/eval/judge.py grade JUDGE ROWS.jsonl OUT.jsonl --passages P1.jsonl,P2.jsonl
 """
 from __future__ import annotations
 
@@ -66,6 +71,30 @@ Ignore the order in which the answers appear. If both are equally good or equall
 
 Give your reason in at most three sentences, then end with exactly one line: "Verdict: A", "Verdict: B" or \
 "Verdict: tie"."""
+MIN_GRADE = 4
+GRADE_PROMPT = """You are checking training data for a Kazakh-language assistant. An instruction and an answer were \
+written from the source passage below. Rate the pair from 1 to 5:
+5 = the instruction is clear and makes sense on its own; the answer is correct, supported by the passage, complete, \
+and written in fluent, grammatical Kazakh (Cyrillic) without Russian or English mixed in.
+4 = good, with a minor flaw in style or completeness.
+3 = usable but with a clear flaw: awkward Kazakh, a vague instruction, or a partly unsupported detail.
+2 = a serious flaw: a factual error, an answer that does not follow the instruction, or poor Kazakh.
+1 = unusable.
+
+[Source passage]
+{passage}
+
+[Instruction]
+{instruction}
+
+[Input shown with the instruction]
+{input}
+
+[Answer]
+{output}
+
+Give your reason in at most two sentences, then end with exactly one line: "Score: N"."""
+_SCORE = re.compile(r'score\s*[:：]\s*\**\s*([1-5])\b', re.I)
 _VERDICT = re.compile(r'verdict\s*[:：]\s*\**\s*(A|B|tie)\b', re.I)
 
 
@@ -89,6 +118,19 @@ def parse_verdict(text: str) -> str | None:
         return None
     v = found[-1].lower()
     return {'a': 'first', 'b': 'second', 'tie': 'tie'}[v]
+
+
+def parse_score(text: str) -> int | None:
+    text = re.sub(r'<think>.*?</think>', '', text or '', flags=re.S)
+    found = _SCORE.findall(text)
+    return int(found[-1]) if found else None
+
+
+def grade_messages(row: dict, passage: str) -> list[dict]:
+    return [{'role': 'user', 'content': GRADE_PROMPT.format(
+        passage=passage.strip()[:MAX_ANSWER_CHARS], instruction=row['instruction'].strip(),
+        input=(row.get('input') or '').strip()[:MAX_ANSWER_CHARS] or '(none)',
+        output=row['output'].strip()[:MAX_ANSWER_CHARS])}]
 
 
 def score_b(verdict: str | None, b_is_first: bool) -> float:
@@ -192,6 +234,34 @@ def cmd_pairs(a) -> None:
                                'judge_text': t} for r, t in zip(items, outs)])
 
 
+def cmd_grade(a) -> None:
+    rows = read_jsonl(Path(a.rows))
+    passages = {}
+    for f in a.passages.split(','):
+        passages.update({p['id']: p['text'] for p in read_jsonl(Path(f))})
+    missing = [r['id'] for r in rows if r.get('passage_id') not in passages]
+    if missing:
+        raise SystemExit(f'{len(missing)} rows have no passage, e.g. {missing[:3]}')
+    llm, sp = load_llm(a)
+    outs = run_judge(llm, sp, json.loads(a.chat_kwargs), [grade_messages(r, passages[r['passage_id']]) for r in rows])
+    hist, kept = Counter(), []
+    for r, t in zip(rows, outs):
+        g = parse_score(t)
+        hist[str(g) if g else 'unparsed'] += 1
+        if g is not None and g >= a.min_score:
+            kept.append({**r, 'judge_score': g})
+    out = Path(a.out)
+    write_jsonl(out, kept)
+    write_json(out.with_suffix('.grade.json'), {
+        'judge': a.judge, 'revision': a.revision, 'quantization': a.quantization,
+        'chat_kwargs': json.loads(a.chat_kwargs), 'judge_version': JUDGE_VERSION,
+        'grade_prompt_sha256': hashlib.sha256(GRADE_PROMPT.encode()).hexdigest(), 'min_score': a.min_score,
+        'input_sha256': sha256_file(Path(a.rows)), 'rows_in': len(rows), 'rows_kept': len(kept),
+        'scores': dict(sorted(hist.items())), 'kept_by_task': dict(Counter(r.get('task') for r in kept)),
+        'output_sha256': sha256_file(out)})
+    print(len(kept), 'of', len(rows), 'kept;', dict(sorted(hist.items())))
+
+
 def cmd_agree(a) -> None:
     human = {r['id']: r['label'] for r in read_jsonl(Path(a.human))}
     judge = {r['id']: r['label'] for r in read_jsonl(Path(a.judged))}
@@ -201,7 +271,7 @@ def cmd_agree(a) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('compare', 'pairs'):
+    for name in ('compare', 'pairs', 'grade'):
         p = sub.add_parser(name)
         p.add_argument('judge')
         p.add_argument('--revision')
@@ -216,14 +286,19 @@ def main() -> None:
             p.add_argument('--prompts', default=str(Path(__file__).resolve().parents[2] / 'data' / 'eval'
                                                     / 'native_prompts.jsonl'))
             p.add_argument('--results', type=Path, default=RESULTS)
-        else:
+        elif name == 'pairs':
             p.add_argument('pairs')
             p.add_argument('out')
+        else:
+            p.add_argument('rows')
+            p.add_argument('out')
+            p.add_argument('--passages', required=True, help='comma-separated passage files (id, text)')
+            p.add_argument('--min-score', type=int, default=MIN_GRADE)
     p = sub.add_parser('agree')
     p.add_argument('human')
     p.add_argument('judged')
     a = ap.parse_args()
-    {'compare': cmd_compare, 'pairs': cmd_pairs, 'agree': cmd_agree}[a.cmd](a)
+    {'compare': cmd_compare, 'pairs': cmd_pairs, 'grade': cmd_grade, 'agree': cmd_agree}[a.cmd](a)
 
 
 if __name__ == '__main__':
