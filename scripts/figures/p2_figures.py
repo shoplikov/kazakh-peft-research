@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 VAULT_ASSETS = Path.home() / 'Notes' / 'Thesis' / 'Assets' / 'Paper 2'
 # shape and fill keep cells apart in grayscale; colour is the redundant encoding (palette slots 1-4)
 CELLS = [('T+R - T', 'T+R', '#257de0', 'o', True), ('N - T', 'N', '#f47230', 's', False),
-         ('N+R - T', 'N+R', '#00b894', '^', True), ('T_S - T', 'T_S (exploratory)', '#b07800', 'D', False)]
+         ('N+R - T', 'N+R', '#00b894', '^', True), ('T_S - T', r'T$_\mathrm{S}$ (exploratory)', '#b07800', 'D', False)]
 METRICS = [('kazmmlu_acc', 'KazMMLU'), ('belebele_kk_acc', 'Belebele-kk'), ('belebele_ru_acc', 'Belebele-ru'),
            ('belebele_en_acc', 'Belebele-en'), ('flores_en_kk_chrfpp', 'en→kk'),
            ('flores_kk_en_chrfpp', 'kk→en'), ('fidelity_kaz', 'Fidelity'), ('lcb_lpr', 'LPR')]
