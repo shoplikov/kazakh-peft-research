@@ -1,5 +1,6 @@
 """Exploratory (review 2026-11-29, M4): analyzer acceptance by token, by type (deduplicated per output),
-and over finished (non-looping) outputs only, each relative to the FLORES+ Kazakh references.
+and over finished (non-looping) outputs only, each relative to the FLORES+ Kazakh references. Review 2026-12-05
+(M5) added token and type acceptance over outputs GlotLID labels kaz_Cyrl only.
 Counts only; no text is printed. Usage: python -I scripts/apertium_robustness.py"""
 import collections, glob, json, re, statistics as st, sys
 from pathlib import Path
@@ -29,9 +30,12 @@ for d in sorted(glob.glob(str(RES / 'p1-*'))):
     tok, typ = counts(r['hyp'] for r in rows)
     fin_tok, _ = counts(r['hyp'] for r in rows if r.get('finished', True))
     unfinished = 100 * sum(not r.get('finished', True) for r in rows) / len(rows)
-    agg[(m[1], meth)].append((100 * tok / ref_tok, 100 * typ / ref_typ, 100 * fin_tok / ref_tok, unfinished))
-print('| model | variant | n | token rel. | type rel. | finished-only token rel. | unfinished % |')
-print('|---|---|---|---|---|---|---|')
+    kk_tok, kk_typ = counts(r['hyp'] for r in rows if r.get('glotlid') == 'kaz_Cyrl')
+    kk_share = 100 * sum(r.get('glotlid') == 'kaz_Cyrl' for r in rows) / len(rows)
+    agg[(m[1], meth)].append((100 * tok / ref_tok, 100 * typ / ref_typ, 100 * fin_tok / ref_tok, unfinished,
+                              100 * kk_tok / ref_tok, 100 * kk_typ / ref_typ, kk_share))
+print('| model | variant | n | token rel. | type rel. | finished-only token rel. | unfinished % | kaz-only token rel. | kaz-only type rel. | kaz share % |')
+print('|---|---|---|---|---|---|---|---|---|---|')
 for (mk, meth), v in sorted(agg.items()):
-    cols = [st.mean(x[i] for x in v) for i in range(4)]
+    cols = [st.mean(x[i] for x in v) for i in range(7)]
     print(f'| {mk} | {meth} | {len(v)} | ' + ' | '.join(f'{c:.1f}' for c in cols) + ' |')
