@@ -27,8 +27,8 @@ VAULT_ASSETS = Path.home() / 'Notes' / 'Thesis' / 'Assets' / 'Paper 2'
 CELLS = [('T+R - T', 'T+R', '#257de0', 'o', True), ('N - T', 'N', '#f47230', 's', False),
          ('N+R - T', 'N+R', '#00b894', '^', True), ('T_S - T', 'T_S (exploratory)', '#b07800', 'D', False)]
 METRICS = [('kazmmlu_acc', 'KazMMLU'), ('belebele_kk_acc', 'Belebele kk'), ('belebele_ru_acc', 'Belebele ru'),
-           ('belebele_en_acc', 'Belebele en'), ('flores_en_kk_chrfpp', 'FLORES en→kk'),
-           ('flores_kk_en_chrfpp', 'FLORES kk→en'), ('fidelity_kaz', 'Kazakh fidelity'), ('lcb_lpr', 'LCB LPR ru/en')]
+           ('belebele_en_acc', 'Belebele en'), ('flores_en_kk_chrfpp', 'FLORES+ en→kk'),
+           ('flores_kk_en_chrfpp', 'FLORES+ kk→en'), ('fidelity_kaz', 'Kazakh fidelity'), ('lcb_lpr', 'LCB LPR ru/en')]
 SIZES = [('0.6b', 'Qwen3-0.6B'), ('1.7b', 'Qwen3-1.7B')]
 
 
