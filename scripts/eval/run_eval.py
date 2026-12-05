@@ -25,7 +25,7 @@ import gen as G  # noqa: E402
 import mc  # noqa: E402
 import metrics as M  # noqa: E402
 
-ALL_TASKS = ('kazmmlu', 'belebele') + G.GEN_SETS
+ALL_TASKS = ('kazmmlu', 'belebele') + G.GEN_SETS + ('kazmmlu_chat',)  # kazmmlu_chat: exploratory
 DEFAULT_TASKS = ('kazmmlu', 'belebele') + G.P1_GEN_SETS  # Paper 2 runs add native with --tasks
 
 
@@ -138,6 +138,10 @@ def main() -> None:
             summary, items = mc.eval_kazmmlu(model, tokenizer, args.limit, args.mc_batch)
             write_jsonl(pred_dir / 'kazmmlu.jsonl', items)
             metrics['kazmmlu'] = summary
+        elif task == 'kazmmlu_chat':
+            summary, items = mc.eval_kazmmlu(model, tokenizer, args.limit, args.mc_batch, chat=True)
+            write_jsonl(pred_dir / 'kazmmlu_chat.jsonl', items)
+            metrics['kazmmlu_chat'] = summary
         elif task == 'belebele':
             summary, items = mc.eval_belebele(model, tokenizer, limit=args.limit, batch_size=args.belebele_batch)
             for lang, rows in items.items():

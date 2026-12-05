@@ -5,7 +5,9 @@ scored by the next-token log-probability of the option letters after "Жауап
 are shown and scored (7,263 of 9,870 test items have four options). The paper names only one subject
 in Kazakh ("Заң"); the other subject names below are our translation (an adaptation, stated as such).
 No chat template is used for either benchmark, matching lm-evaluation-harness's Belebele default;
-the choice is fixed for every model and run.
+the choice is fixed for every model and run. Exploratory variant (review 2026-12-05, question 6): task
+`kazmmlu_chat` puts the same prompt in the user turn of the chat template (thinking off, no system prompt,
+as in training) and scores the first assistant token, the option letter without a leading space.
 
 Precision: the model runs in bf16, but the output layer (lm_head) is applied in float32 for both
 benchmarks. A bf16 head rounds logits to about three significant digits, which made 3-6% of KazMMLU
@@ -76,24 +78,27 @@ class fp32_head:
         return False
 
 
-def letter_token_ids(tokenizer) -> dict[str, int]:
+def letter_token_ids(tokenizer, space: bool = True) -> dict[str, int]:
     ids = {}
     for letter in LETTERS:
-        enc = tokenizer.encode(' ' + letter, add_special_tokens=False)
+        enc = tokenizer.encode((' ' if space else '') + letter, add_special_tokens=False)
         if len(enc) != 1:
             raise ValueError(f"' {letter}' is not a single token: {enc}")
         ids[letter] = enc[0]
     return ids
 
 
-def eval_kazmmlu(model, tokenizer, limit: int | None = None, batch_size: int = 16) -> tuple[dict, list[dict]]:
+def eval_kazmmlu(model, tokenizer, limit: int | None = None, batch_size: int = 16,
+                 chat: bool = False) -> tuple[dict, list[dict]]:
     import torch
+    from common import chat_prompt
     items = read_jsonl(EVAL / 'kazmmlu_kk.jsonl')
     if limit:
         items = items[:limit]
-    ids = letter_token_ids(tokenizer)
+    ids = letter_token_ids(tokenizer, space=not chat)
     prompts = [kazmmlu_prompt(it) for it in items]
-    encoded = [tokenizer.encode(p, add_special_tokens=False) for p, _ in prompts]
+    texts = [chat_prompt(tokenizer, p) if chat else p for p, _ in prompts]
+    encoded = [tokenizer.encode(t, add_special_tokens=False) for t in texts]
     order = sorted(range(len(items)), key=lambda i: -len(encoded[i]))
     pad = tokenizer.pad_token_id
     preds: list[dict | None] = [None] * len(items)
@@ -130,8 +135,11 @@ def eval_kazmmlu(model, tokenizer, limit: int | None = None, batch_size: int = 1
                'acc_by_subject': {s: sum(v) / len(v) for s, v in sorted(by_subject.items())},
                'acc_macro_subject': sum(sum(v) / len(v) for v in by_subject.values()) / len(by_subject),
                'argmax_ties': ties, 'head_dtype': 'float32',
-               'protocol': '0-shot, Kazakh prompt (KazMMLU Fig. 10), next-token log-prob of " A".." E" '
-                           'over non-empty options, no chat template'}
+               'protocol': ('0-shot, Kazakh prompt (KazMMLU Fig. 10) in the user turn of the chat template '
+                            '(thinking off), log-prob of the first assistant token "A".."E" over non-empty options'
+                            if chat else
+                            '0-shot, Kazakh prompt (KazMMLU Fig. 10), next-token log-prob of " A".." E" '
+                            'over non-empty options, no chat template')}
     return summary, preds
 
 
