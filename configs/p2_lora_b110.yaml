@@ -1,0 +1,11 @@
+# Paper 2 exploratory control T_B (vault: Decision Log 2026-12-05 "Attribution controls").
+# configs/p2_lora.yaml with effective batch 110 instead of 32: one epoch over all 20,000 rows of cell T
+# takes ceil(20000 / 110) = 182 optimizer steps, the step count of cell N, with T's full token budget.
+# Learning rate, schedule (cosine, 3% warmup), rank, alpha and max_length are unchanged.
+method: lora
+max_length: 3072
+effective_batch: 110
+micro_batch:
+  0.6b: 2
+  1.7b: 2
+  4b: 1

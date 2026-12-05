@@ -8,6 +8,9 @@ Cells per size (0.6b, 1.7b):
   T+R, N, N+R  p2-<size>-{t_r,n,n_r}-lora-r16-lr2e-3-s{1,2,3}
   T_S  p2-<size>-t_s-lora-r16-lr2e-3-s{1,2,3}  (exploratory step-matched control: T subsampled to N's rows and
        steps, Decision Log 2026-12-05; contrasts T_S - T and N - T_S, not part of any verdict)
+  N-X, T+X, T_B  p2-<size>-{n_nx,t_x,t_b}-lora-r16-lr2e-3-s{1,2,3}  (exploratory attribution controls,
+       Decision Log 2026-12-05 "Attribution controls": N without its translation rows, T plus them, all of T
+       at N's step count; contrasts N - N-X, T+X - T, T_B - T and N - T_B, not part of any verdict)
 Contrasts (Hypotheses P6-P8, pre-registered 2026-11-29): difference of seed means (cell - reference) with a
 paired bootstrap 95% CI over items (the same resampled items for every run), and for P7 the recovery
 (cell - T) / (U - T) with its CI. Writes results/summary/p2_cells.csv, p2_contrasts.csv and p2_verdicts.csv.
@@ -33,7 +36,9 @@ from common import RESULTS, read_jsonl  # noqa: E402
 SIZES = ('0.6b', '1.7b')
 CELLS = {'T': 'p1-{s}-lora-r16-lr2e-3-s{k}', 'T5': 'p1-{s}-lora-r16-lr5e-4-s{k}',
          'T+R': 'p2-{s}-t_r-lora-r16-lr2e-3-s{k}', 'N': 'p2-{s}-n-lora-r16-lr2e-3-s{k}',
-         'N+R': 'p2-{s}-n_r-lora-r16-lr2e-3-s{k}', 'T_S': 'p2-{s}-t_s-lora-r16-lr2e-3-s{k}'}
+         'N+R': 'p2-{s}-n_r-lora-r16-lr2e-3-s{k}', 'T_S': 'p2-{s}-t_s-lora-r16-lr2e-3-s{k}',
+         'N-X': 'p2-{s}-n_nx-lora-r16-lr2e-3-s{k}', 'T+X': 'p2-{s}-t_x-lora-r16-lr2e-3-s{k}',
+         'T_B': 'p2-{s}-t_b-lora-r16-lr2e-3-s{k}'}
 SEEDS = (1, 2, 3)
 P8_THRESH = {('0.6b', 'belebele_ru_acc'): 10.5, ('1.7b', 'belebele_ru_acc'): 11.9,
              ('0.6b', 'lcb_lpr'): 19.4, ('1.7b', 'lcb_lpr'): 38.8}
@@ -111,7 +116,7 @@ def main() -> None:
 
     cells_rows, contrasts, missing = [], [], []
     for size in SIZES:
-        for cell in ('U', 'T', 'T5', 'T+R', 'N', 'N+R', 'T_S'):
+        for cell in ('U', 'T', 'T5', 'T+R', 'N', 'N+R', 'T_S', 'N-X', 'T+X', 'T_B'):
             rids = runs(size, cell)
             if cell != 'U' and len(rids) != 3:
                 missing.append(f'{size} {cell}: {len(rids)} of 3 seeds')
@@ -141,7 +146,7 @@ def main() -> None:
         def diff(a, b):
             return lambda m: m[a] - m[b]
 
-        g = {c: runs(size, c) for c in ('U', 'T', 'T5', 'T+R', 'N', 'N+R', 'T_S')}
+        g = {c: runs(size, c) for c in ('U', 'T', 'T5', 'T+R', 'N', 'N+R', 'T_S', 'N-X', 'T+X', 'T_B')}
         for metric in metrics:
             for cell in ('T+R', 'N', 'N+R'):
                 contrast(f'{cell} - T', metric, {'a': g[cell], 'b': g['T']}, diff('a', 'b'))
@@ -151,6 +156,9 @@ def main() -> None:
             if len(g['T_S']) == 3:  # exploratory step-matched control
                 contrast('T_S - T', metric, {'a': g['T_S'], 'b': g['T']}, diff('a', 'b'))
                 contrast('N - T_S', metric, {'a': g['N'], 'b': g['T_S']}, diff('a', 'b'))
+            for a_, b_ in (('N', 'N-X'), ('T+X', 'T'), ('T_B', 'T'), ('N', 'T_B')):  # attribution controls
+                if len(g[a_]) == 3 and len(g[b_]) == 3:
+                    contrast(f'{a_} - {b_}', metric, {'a': g[a_], 'b': g[b_]}, diff('a', 'b'))
         for metric in ('belebele_ru_acc', 'belebele_en_acc', 'lcb_lpr'):
             for cell in ('T+R', 'N+R'):
                 contrast(f'recovery {cell}', metric, {'c': g[cell], 't': g['T'], 'u': g['U']},

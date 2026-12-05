@@ -10,6 +10,9 @@ Phases, in order:
   p2      Paper 2 grid (vault: 4 Experiments/P2-M1): LoRA r16 at 2e-3, cells t_r, n, n_r (data/p2/<cell>/)
           x 0.6B and 1.7B x seeds 1-3, configs/p2_lora.yaml; evaluated on the Paper 1 tasks plus native.
   p2ctl     exploratory step-matched control T_S (data/p2/t_s, Decision Log 2026-12-05), as p2.
+  p2ctl2    exploratory attribution controls (Decision Log 2026-12-05 "Attribution controls"), as p2:
+          n_nx (N without translation rows), t_x (T plus N's translation rows), t_b (all of T at
+          effective batch 110, configs/p2_lora_b110.yaml, so N's step count with T's tokens).
   p2native  the native prompt set for the reused runs: cell T (p1 LoRA r16 2e-3), the 5e-4 comparator and
           the untuned bf16 bases, at 0.6B and 1.7B.
 Every trained run except the learning-rate candidates that were not chosen is then evaluated.
@@ -96,6 +99,22 @@ def p2ctl_jobs():
     return [(s, c, sd) for s in ('0.6b', '1.7b') for c in P2_CONTROL_CELLS for sd in SEEDS]
 
 
+# exploratory attribution controls (Decision Log 2026-12-05 "Attribution controls"): cell -> config
+P2_CONTROL2_CELLS = {'n_nx': 'configs/p2_lora.yaml', 't_x': 'configs/p2_lora.yaml', 't_b': 'configs/p2_lora_b110.yaml'}
+
+
+def p2ctl2_jobs():
+    return [(s, c, sd) for s in ('0.6b', '1.7b') for c in P2_CONTROL2_CELLS for sd in SEEDS]
+
+
+def p2_phase_jobs(phase):
+    return {'p2': p2_jobs, 'p2ctl': p2ctl_jobs, 'p2ctl2': p2ctl2_jobs}[phase]()
+
+
+def p2_config(cell):
+    return P2_CONTROL2_CELLS.get(cell, 'configs/p2_lora.yaml')
+
+
 def p2_native_jobs():
     runs = [run_id(s, 'lora', 16, lr, sd) for s in ('0.6b', '1.7b') for lr in (2e-3, 5e-4) for sd in SEEDS]
     return [('run', r) for r in runs] + [('base', s) for s in ('0.6b', '1.7b')]
@@ -176,13 +195,13 @@ class Shard:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1', 'p2', 'p2native', 'p2ctl'])
+    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1', 'p2', 'p2native', 'p2ctl', 'p2ctl2'])
     parser.add_argument('--shard', default='0/1')
     parser.add_argument('--dry-run', action='store_true', help='print the job list and exit')
     args = parser.parse_args()
     shard = Shard(args.shard)
-    if args.dry_run and args.phase in ('p2', 'p2ctl'):
-        for s, c, sd in shard(p2_jobs() if args.phase == 'p2' else p2ctl_jobs()):
+    if args.dry_run and args.phase in ('p2', 'p2ctl', 'p2ctl2'):
+        for s, c, sd in shard(p2_phase_jobs(args.phase)):
             print(p2_run_id(s, c, sd), (record(p2_run_id(s, c, sd)) or {}).get('status', 'todo'))
         return
     if args.dry_run and args.phase == 'p2native':
@@ -204,10 +223,10 @@ def main():
     with log_path.open('a', encoding='utf-8') as log:
         if args.phase == 'lrpick':
             lrpick(log, shard)
-        elif args.phase in ('p2', 'p2ctl'):
-            for s, c, sd in shard(p2_jobs() if args.phase == 'p2' else p2ctl_jobs()):
+        elif args.phase in ('p2', 'p2ctl', 'p2ctl2'):
+            for s, c, sd in shard(p2_phase_jobs(args.phase)):
                 rid = p2_run_id(s, c, sd)
-                code = sh(PY + ['scripts/train_sft.py', '--config', 'configs/p2_lora.yaml', '--model', s,
+                code = sh(PY + ['scripts/train_sft.py', '--config', p2_config(c), '--model', s,
                                 '--lr', P2_LR, '--seed', sd, '--rank', 16, '--data', c], log)
                 if code != 0 or evaluate(rid, log, P2_TASKS) != 0:
                     failed.append(rid)
