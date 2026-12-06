@@ -100,7 +100,7 @@ def main() -> None:
     ap.add_argument('--root', type=Path, default=RESULTS)
     ap.add_argument('--n-boot', type=int, default=M.N_BOOT)
     args = ap.parse_args()
-    recs = C.load_records(args.root)
+    recs = C.load_records(args.root, paper1_only=False)
     ref_path = args.root / 'reference' / 'apertium_flores_kk_refs.json'
     ref_rate = C.json.loads(ref_path.read_text())['rate'] if ref_path.exists() else None
     metrics = [m for m in C.METRICS if m != 'truncation_rate'] + list(EXTRA)

@@ -45,15 +45,16 @@ METRICS = {
 }
 
 
-def load_records(root: Path) -> dict[str, dict]:
-    """Paper 1 records only: Paper 2 runs (p2-*, other training data) share model, method, rank and rate with
-    Paper 1 cells and would otherwise be pooled into them as extra seeds."""
+def load_records(root: Path, paper1_only: bool = True) -> dict[str, dict]:
+    """Finished records by run id. By default Paper 1 only: Paper 2 runs (p2-*, other training data) share model,
+    method, rank and rate with Paper 1 cells and would otherwise be pooled into them as extra seeds here.
+    p2_compare.py selects its cells by run id and passes paper1_only=False."""
     recs = {}
     for path in sorted(root.glob('*/run_record.json')):
         rec = json.loads(path.read_text(encoding='utf-8'))
         if rec.get('smoke') or not rec.get('metrics'):
             continue
-        if not rec['run_id'].startswith('p1-') or rec.get('train_data', 'p1-translated') != 'p1-translated':
+        if paper1_only and (not rec['run_id'].startswith('p1-') or rec.get('train_data', 'p1-translated') != 'p1-translated'):
             continue
         rec['_dir'] = path.parent
         recs[rec['run_id']] = rec
