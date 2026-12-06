@@ -35,12 +35,22 @@ EXTRA = ('latin_kken',)
 #   lcb_ru_kazakh             Russian prompts answered with Kazakh-specific letters (at least KK_MIN of them)
 #   lcb_ru_latin              Russian prompts answered mostly in Latin script
 #   lcb_en_cyrillic           English prompts answered mostly in Cyrillic script
-OWN = ('lcb_ru_lpr', 'lcb_en_lpr', 'lcb_ru_kazakh', 'lcb_ru_latin', 'lcb_en_cyrillic')
+#   enkk_latin / heldout_latin  en->kk translations / held-out answers written mostly in Latin script
+OWN = ('lcb_ru_lpr', 'lcb_en_lpr', 'lcb_ru_kazakh', 'lcb_ru_latin', 'lcb_en_cyrillic', 'enkk_latin', 'heldout_latin')
+OUTPUT_SETS = {'enkk_latin': 'flores_en_kk', 'heldout_latin': 'heldout'}
 KK_LETTERS = set('әғқңөұүһіӘҒҚҢӨҰҮҺІ')
 KK_MIN = 3
 
 
 def own_stats(run_dir: Path, metric: str):
+    if metric in OUTPUT_SETS:
+        name = OUTPUT_SETS[metric]
+        path = run_dir / 'predictions' / f'{name}.jsonl'
+        if not path.exists():
+            return None
+        rows = list(P.read_jsonl(path))
+        return ([f"{name}:{r['id']}" for r in rows], P.np.array([P.latin_major(r['hyp']) for r in rows]),
+                lambda x: 100 * M.mean_score(x))
     path = run_dir / 'predictions' / 'lcb.jsonl'
     if not path.exists():
         return None

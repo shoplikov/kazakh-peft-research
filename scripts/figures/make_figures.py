@@ -75,7 +75,7 @@ def f1(df: pd.DataFrame, out: Path, low: pd.DataFrame | None = None) -> Path | N
         for metric, label in group:
             rows.append((metric, label, y))
             y += 1.0
-    fig, axes = plt.subplots(1, len(scales), figsize=(COLUMN, 3.05), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(scales), figsize=(COLUMN, 2.75), sharey=True, squeeze=False)
     step = 0.17
     for ax, (key, label) in zip(axes[0], scales):
         for j, ((method, mlabel, colour, marker, filled), frame) in enumerate(series):
