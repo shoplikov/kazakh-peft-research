@@ -49,9 +49,9 @@ LINTHRESH = 5  # F1's axis is linear within +-5 points and logarithmic beyond
 
 
 def style():
-    plt.rcParams.update({'font.family': 'serif', 'font.size': 7, 'axes.edgecolor': MUTED,
+    plt.rcParams.update({'font.family': 'serif', 'font.size': 8, 'axes.edgecolor': MUTED,
                          'axes.labelcolor': TEXT, 'xtick.color': MUTED, 'ytick.color': TEXT,
-                         'xtick.labelsize': 6.5, 'ytick.labelsize': 7, 'legend.fontsize': 7,
+                         'xtick.labelsize': 7, 'ytick.labelsize': 8, 'legend.fontsize': 8,
                          'axes.spines.top': False, 'axes.spines.right': False, 'axes.grid': True,
                          'axes.grid.axis': 'y', 'grid.color': GRID, 'grid.linewidth': 0.5,
                          'axes.linewidth': 0.6, 'xtick.major.width': 0.6, 'ytick.major.width': 0.6,
@@ -105,21 +105,21 @@ def f1(df: pd.DataFrame, out: Path, low: pd.DataFrame | None = None) -> Path | N
         ax.grid(False, axis='y')
         ax.tick_params(axis='y', length=0)
         ax.tick_params(axis='x', which='minor', length=1.5, width=0.4)
-        ax.set_title(label, fontsize=7, color=TEXT, pad=2)
+        ax.set_title(label, fontsize=8, color=TEXT, pad=2)
         for y0 in [r[2] for r in rows][::2]:
             ax.axhspan(y0 - 0.5, y0 + 0.5, color='#f5f5f5', lw=0, zorder=0)
     axes[0, 0].set_yticks([r[2] for r in rows])
     axes[0, 0].set_yticklabels([r[1] for r in rows])
     axes[0, 0].set_ylim(rows[-1][2] + 0.55, -0.55)
-    fig.supxlabel('Change against the untuned model (points)', fontsize=7, color=TEXT, x=0.615, y=0.005)
+    fig.supxlabel('Change against the untuned model (points)', fontsize=8, color=TEXT, x=0.635, y=0.0)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     handles = [h[0] for h in handles]  # marker only: the legend names series, the caption explains the bars
     fig.legend(handles[:4], labels[:4], loc='upper center', ncol=4, bbox_to_anchor=(0.5, 1.005),
-               handletextpad=0.2, columnspacing=1.2, borderpad=0)
+               handletextpad=0.2, columnspacing=1.0, borderpad=0)
     if len(handles) > 4:
-        fig.legend(handles[4:], labels[4:], loc='upper center', ncol=1, bbox_to_anchor=(0.5, 0.955),
+        fig.legend(handles[4:], labels[4:], loc='upper center', ncol=1, bbox_to_anchor=(0.5, 0.95),
                    handletextpad=0.2, borderpad=0)
-    fig.subplots_adjust(left=0.245, right=0.985, top=0.855 if len(handles) > 4 else 0.9, bottom=0.115, wspace=0.17)
+    fig.subplots_adjust(left=0.285, right=0.985, top=0.845 if len(handles) > 4 else 0.9, bottom=0.125, wspace=0.17)
     path = out / 'F1_change_vs_untuned.png'
     fig.savefig(path)
     plt.close(fig)
@@ -148,7 +148,7 @@ def f2(df: pd.DataFrame, out: Path) -> Path | None:
         ax.set_xticklabels(['4', '16', '64'])
         ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
         ax.set_xlabel('LoRA rank', labelpad=1)
-        ax.set_title(label, fontsize=7, color=TEXT, pad=2)
+        ax.set_title(label, fontsize=8, color=TEXT, pad=2)
     axes[0, 0].set_ylabel('Change (points)')
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='upper center', ncol=2, bbox_to_anchor=(0.56, 1.01), handletextpad=0.4,
