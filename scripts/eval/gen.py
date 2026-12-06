@@ -55,13 +55,31 @@ def stop_ids(tokenizer) -> list[int]:
     return sorted(i for i in ids if i is not None)
 
 
-def generate(model, tokenizer, users: list[str], max_new_tokens: int, batch_size: int = 32) -> list[dict]:
-    """Greedy decoding with left padding. Returns text, new-token count and whether a stop token ended it."""
+# Decoding settings. 'greedy' is the registered protocol. 'card' is the sampling the Qwen3 model card suggests
+# for non-thinking mode (temperature 0.7, top-p 0.8, top-k 20), with one fixed sampling seed; exploratory
+# robustness check (vault: Decision Log 2026-12-06 "Decoding check").
+DECODE = {'greedy': {'do_sample': False, 'temperature': None, 'top_p': None, 'top_k': None},
+          'card': {'do_sample': True, 'temperature': 0.7, 'top_p': 0.8, 'top_k': 20}}
+DECODE_SEED = 20261206
+
+
+def decode_kwargs(decode: str) -> dict:
+    if decode not in DECODE:
+        raise ValueError(f'decode must be one of {sorted(DECODE)}')
+    return dict(DECODE[decode])
+
+
+def generate(model, tokenizer, users: list[str], max_new_tokens: int, batch_size: int = 32,
+             decode: str = 'greedy') -> list[dict]:
+    """Decoding with left padding (greedy unless `decode` says otherwise). Returns text, new-token count and
+    whether a stop token ended it."""
     import torch
     from transformers import GenerationConfig
     stops = stop_ids(tokenizer)
-    config = GenerationConfig(do_sample=False, max_new_tokens=max_new_tokens, eos_token_id=stops,
-                              pad_token_id=tokenizer.pad_token_id, temperature=None, top_p=None, top_k=None)
+    config = GenerationConfig(max_new_tokens=max_new_tokens, eos_token_id=stops,
+                              pad_token_id=tokenizer.pad_token_id, **decode_kwargs(decode))
+    if decode != 'greedy':
+        torch.manual_seed(DECODE_SEED)
     prompts = [chat_prompt(tokenizer, u) for u in users]
     encoded = [tokenizer.encode(p, add_special_tokens=False) for p in prompts]
     order = sorted(range(len(prompts)), key=lambda i: -len(encoded[i]))
@@ -88,9 +106,10 @@ def generate(model, tokenizer, users: list[str], max_new_tokens: int, batch_size
     return out
 
 
-def run_set(model, tokenizer, name: str, limit: int | None = None, batch_size: int = 32) -> list[dict]:
+def run_set(model, tokenizer, name: str, limit: int | None = None, batch_size: int = 32,
+            decode: str = 'greedy') -> list[dict]:
     items = load_set(name, limit)
-    gens = generate(model, tokenizer, [it['user'] for it in items], MAX_NEW[name], batch_size)
+    gens = generate(model, tokenizer, [it['user'] for it in items], MAX_NEW[name], batch_size, decode)
     rows = []
     for it, g in zip(items, gens):
         row = {k: v for k, v in it.items() if k != 'user'}

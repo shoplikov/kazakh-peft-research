@@ -203,10 +203,6 @@ class Fp32HeadTest(unittest.TestCase):
         self.assertNotIn('forward', vars(model.get_output_embeddings()))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class UntunedRecordTest(unittest.TestCase):
     def test_rescoring_an_untuned_base_keeps_other_metrics(self):
         import tempfile
@@ -220,3 +216,18 @@ class UntunedRecordTest(unittest.TestCase):
             args = SimpleNamespace(run=None, base='0.6b', tag='', out_root=root, limit=None)
             _, _, record = run_eval.make_record(args, {'method': 'untuned'})
             self.assertEqual(record['metrics'], {'heldout': {'chrfpp': 1.0}})
+
+
+class DecodeSettings(unittest.TestCase):
+    def test_greedy_is_the_default_and_card_follows_the_model_card(self):
+        import importlib
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'eval'))
+        gen = importlib.import_module('gen')
+        self.assertEqual(gen.decode_kwargs('greedy')['do_sample'], False)
+        self.assertEqual(gen.decode_kwargs('card'), {'do_sample': True, 'temperature': 0.7, 'top_p': 0.8, 'top_k': 20})
+        with self.assertRaises(ValueError):
+            gen.decode_kwargs('beam')
+
+
+if __name__ == '__main__':
+    unittest.main()

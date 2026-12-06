@@ -110,6 +110,8 @@ def main() -> None:
     parser.add_argument('--gen-batch', type=int, default=32)
     parser.add_argument('--out-root', type=Path, default=RESULTS)
     parser.add_argument('--force', action='store_true', help='re-run tasks already in the record')
+    parser.add_argument('--decode', default='greedy', choices=sorted(G.DECODE),
+                        help="generation tasks only; anything but greedy is stored as '<task>@<decode>' (exploratory)")
     args = parser.parse_args()
     tasks = [t for t in args.tasks.split(',') if t]
     unknown = set(tasks) - set(ALL_TASKS)
@@ -129,9 +131,12 @@ def main() -> None:
     torch.cuda.reset_peak_memory_stats()
     timing = {}
 
+    suffix = '' if args.decode == 'greedy' else f'@{args.decode}'
+    if suffix and any(t not in G.GEN_SETS for t in tasks):
+        parser.error('--decode applies to generation tasks only; name them with --tasks')
     for task in tasks:
-        if task in metrics and not args.force and not args.limit:
-            print(f'[skip] {task} already scored')
+        if task + suffix in metrics and not args.force and not args.limit:
+            print(f'[skip] {task}{suffix} already scored')
             continue
         t0 = time.time()
         if task == 'kazmmlu':
@@ -148,13 +153,16 @@ def main() -> None:
                 write_jsonl(pred_dir / f'belebele_{lang}.jsonl', rows)
                 metrics[f'belebele_{lang}'] = summary[lang]
         else:
-            rows = G.run_set(model, tokenizer, task, args.limit, args.gen_batch)
-            metrics[task] = score_generation(task, rows)
-            metrics[task]['max_new_tokens'] = G.MAX_NEW[task]
-            write_jsonl(pred_dir / f'{task}.jsonl', rows)
-        timing[task] = round(time.time() - t0, 1)
-        print(f'[done] {task} in {timing[task]}s: '
-              + json.dumps({k: v for k, v in metrics.get(task, metrics.get('belebele_kk', {})).items()
+            rows = G.run_set(model, tokenizer, task, args.limit, args.gen_batch, args.decode)
+            key = task + suffix
+            metrics[key] = score_generation(task, rows)
+            metrics[key]['max_new_tokens'] = G.MAX_NEW[task]
+            if suffix:
+                metrics[key]['decode'] = {**G.decode_kwargs(args.decode), 'seed': G.DECODE_SEED}
+            write_jsonl(pred_dir / f'{key}.jsonl', rows)
+        timing[task + suffix] = round(time.time() - t0, 1)
+        print(f'[done] {task}{suffix} in {timing[task + suffix]}s: '
+              + json.dumps({k: v for k, v in metrics.get(task + suffix, metrics.get('belebele_kk', {})).items()
                             if isinstance(v, (int, float))}, ensure_ascii=False))
 
     if 'flores_en_kk' in metrics and 'heldout' in metrics:
@@ -164,6 +172,12 @@ def main() -> None:
         metrics['apertium'] = {'rate': acc / tot if tot else None, 'reference_rate': ref['rate'],
                                'relative': (acc / tot) / ref['rate'] if tot else None,
                                'scope': 'FLORES+ en->kk outputs and held-out answers, token micro average'}
+    if suffix and f'flores_en_kk{suffix}' in metrics and f'heldout{suffix}' in metrics:
+        ref = reference_apertium()
+        a, b = metrics[f'flores_en_kk{suffix}'], metrics[f'heldout{suffix}']
+        acc, tot = a['apertium_accepted'] + b['apertium_accepted'], a['apertium_tokens'] + b['apertium_tokens']
+        metrics[f'apertium{suffix}'] = {'rate': acc / tot if tot else None, 'reference_rate': ref['rate'],
+                                        'relative': (acc / tot) / ref['rate'] if tot else None}
     gens = [metrics[s] for s in G.P1_GEN_SETS if s in metrics]  # Paper 1 definition, so P1 and P2 compare
     if gens:
         n = sum(g['items'] for g in gens)
