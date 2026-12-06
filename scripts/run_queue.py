@@ -10,6 +10,8 @@ Phases, in order:
   p2      Paper 2 grid (vault: 4 Experiments/P2-M1): LoRA r16 at 2e-3, cells t_r, n, n_r (data/p2/<cell>/)
           x 0.6B and 1.7B x seeds 1-3, configs/p2_lora.yaml; evaluated on the Paper 1 tasks plus native.
   p2ctl     exploratory step-matched control T_S (data/p2/t_s, Decision Log 2026-12-05), as p2.
+  p1en      Paper 1 exploratory control E (English originals of the training rows; Decision Log 2026-12-06):
+          LoRA r16 at 2e-3 and 5e-4, 0.6B and 1.7B, seeds 1-3, configs/p1_lora.yaml, the Paper 1 tasks.
   p2ctl2    exploratory attribution controls (Decision Log 2026-12-05 "Attribution controls"), as p2:
           n_nx (N without translation rows), t_x (T plus N's translation rows), t_b (all of T at
           effective batch 110, configs/p2_lora_b110.yaml, so N's step count with T's tokens).
@@ -84,8 +86,8 @@ P2_LR = 2e-3
 P2_TASKS = ['kazmmlu', 'belebele', 'flores_en_kk', 'flores_kk_en', 'heldout', 'lcb', 'native']
 
 
-def p2_run_id(model, cell, seed):
-    return f'p2-{model}-{cell}-lora-r16-lr{lr_tag(P2_LR)}-s{seed}'
+def p2_run_id(model, cell, seed, lr=P2_LR):
+    return f'p2-{model}-{cell}-lora-r16-lr{lr_tag(lr)}-s{seed}'
 
 
 def p2_jobs():
@@ -113,6 +115,16 @@ def p2_phase_jobs(phase):
 
 def p2_config(cell):
     return P2_CONTROL2_CELLS.get(cell, 'configs/p2_lora.yaml')
+
+
+# Paper 1 exploratory control E: English originals of the training examples (Decision Log 2026-12-06
+# "English-Alpaca control"). The Paper 1 LoRA recipe (configs/p1_lora.yaml) at the selected rate and at the
+# exploratory lower rate; run ids take the `p2-<size>-en-...` form because train_sft names every --data run so.
+P1EN_LRS = (2e-3, 5e-4)
+
+
+def p1en_jobs():
+    return [(s, lr, sd) for s in ('0.6b', '1.7b') for lr in P1EN_LRS for sd in SEEDS]
 
 
 def p2_native_jobs():
@@ -195,7 +207,7 @@ class Shard:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1', 'p2', 'p2native', 'p2ctl', 'p2ctl2'])
+    parser.add_argument('phase', choices=['lrpick', 'm1', 'r1', 's1', 'p2', 'p2native', 'p2ctl', 'p2ctl2', 'p1en'])
     parser.add_argument('--shard', default='0/1')
     parser.add_argument('--dry-run', action='store_true', help='print the job list and exit')
     args = parser.parse_args()
@@ -203,6 +215,10 @@ def main():
     if args.dry_run and args.phase in ('p2', 'p2ctl', 'p2ctl2'):
         for s, c, sd in shard(p2_phase_jobs(args.phase)):
             print(p2_run_id(s, c, sd), (record(p2_run_id(s, c, sd)) or {}).get('status', 'todo'))
+        return
+    if args.dry_run and args.phase == 'p1en':
+        for s, lr, sd in shard(p1en_jobs()):
+            print(p2_run_id(s, 'en', sd, lr), (record(p2_run_id(s, 'en', sd, lr)) or {}).get('status', 'todo'))
         return
     if args.dry_run and args.phase == 'p2native':
         for kind, x in shard(p2_native_jobs()):
@@ -229,6 +245,13 @@ def main():
                 code = sh(PY + ['scripts/train_sft.py', '--config', p2_config(c), '--model', s,
                                 '--lr', P2_LR, '--seed', sd, '--rank', 16, '--data', c], log)
                 if code != 0 or evaluate(rid, log, P2_TASKS) != 0:
+                    failed.append(rid)
+        elif args.phase == 'p1en':
+            for s, lr, sd in shard(p1en_jobs()):
+                rid = p2_run_id(s, 'en', sd, lr)
+                code = sh(PY + ['scripts/train_sft.py', '--config', 'configs/p1_lora.yaml', '--model', s,
+                                '--lr', lr, '--seed', sd, '--rank', 16, '--data', 'en'], log)
+                if code != 0 or evaluate(rid, log) != 0:
                     failed.append(rid)
         elif args.phase == 'p2native':
             for kind, x in shard(p2_native_jobs()):
