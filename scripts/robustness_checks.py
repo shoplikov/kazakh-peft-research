@@ -14,6 +14,9 @@ No model is run. Subcommands (each prints a Markdown table and writes results/su
   pairs     Variant against variant with an item-paired bootstrap (same resampled items for both variants,
             seed means), at the selected rates and at 5e-4, 0.6B and 1.7B.
   nonloop   FLORES+ en->kk chrF++ on the sentences where neither the untuned nor the tuned output loops.
+  lcbdir    Which language carries the LPR loss? LPR on the Russian and on the English LCB prompts, and the
+            script of the answers: Russian prompts answered with Kazakh-specific letters or in Latin script,
+            English prompts answered in Cyrillic (script counts, no language identifier).
   fidlen    Is the Kazakh-fidelity fall an artifact of short answers? Fidelity on the held-out items whose
             reference has 10 or more words (a fixed item subset), on answers of 5 or more words, and the
             answer length, untuned against tuned.
@@ -307,15 +310,43 @@ def cmd_fidlen(recs, grp, args) -> list[dict]:
     return out
 
 
+def cmd_lcbdir(recs, grp, args) -> list[dict]:
+    """Which language carries the LPR loss, and in which language do the confused answers come out?"""
+    import en_control as E
+    out = []
+
+    def own(rid, metric):
+        _, arr, score = E.own_stats(recs[rid]['_dir'], metric)
+        return score(arr)
+    for size in SIZES:
+        u = f'p1-{size}-untuned'
+        out.append({'size': size, 'config': 'untuned', 'seeds': 1, 'lpr_ru': round(own(u, 'lcb_ru_lpr'), 1),
+                    'lpr_en': round(own(u, 'lcb_en_lpr'), 1), 'lpr_pooled_over_sources': True,
+                    **{m[4:]: round(own(u, m), 1) for m in E.OWN[2:]}})
+        for key, rids in sorted(grp.items(), key=lambda kv: str(kv[0])):
+            if key[0] != size or not (is_selected(key) or (key[1] == 'lora' and key[2] == 16)):
+                continue
+            by = [recs[r]['metrics']['lcb']['lpr_by_lang'] for r in rids]  # the registered per-language LPR
+            out.append({'size': size, 'config': label(key), 'seeds': len(rids),
+                        'lpr_ru': round(100 * st.mean(b['ru'] for b in by), 1),
+                        'lpr_en': round(100 * st.mean(b['en'] for b in by), 1), 'lpr_pooled_over_sources': False,
+                        **{m[4:]: round(st.mean(own(r, m) for r in rids), 1) for m in E.OWN[2:]}})
+    print('| size | config | LPR, Russian prompts | LPR, English prompts | Russian prompts answered with Kazakh letters (%) | '
+          'Russian prompts answered in Latin script (%) | English prompts answered in Cyrillic (%) |\n|---|---|---|---|---|---|---|')
+    for r in out:
+        print(f"| {r['size']} | {r['config']} | {r['lpr_ru']} | {r['lpr_en']} | {r['ru_kazakh']} | {r['ru_latin']} | {r['en_cyrillic']} |")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('check', choices=['letters', 'seedt', 'equiv', 'pairs', 'nonloop', 'fidlen'])
+    ap.add_argument('check', choices=['letters', 'seedt', 'equiv', 'pairs', 'nonloop', 'fidlen', 'lcbdir'])
     ap.add_argument('--n-boot', type=int, default=1000)
     args = ap.parse_args()
     recs = C.load_records(C.RESULTS)
     grp = groups(recs)
     rows = {'letters': cmd_letters, 'seedt': cmd_seedt, 'equiv': cmd_equiv, 'pairs': cmd_pairs,
-            'nonloop': cmd_nonloop, 'fidlen': cmd_fidlen}[args.check](recs, grp, args)
+            'nonloop': cmd_nonloop, 'fidlen': cmd_fidlen, 'lcbdir': cmd_lcbdir}[args.check](recs, grp, args)
     C.write_csv(C.RESULTS / 'summary' / f'robust_{args.check}.csv', rows)
 
 

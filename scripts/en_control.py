@@ -30,6 +30,34 @@ RATES = ('2e-3', '5e-4')
 SEEDS = (1, 2, 3)
 CELLS = {'T': 'p1-{s}-lora-r16-lr{lr}-s{k}', 'E': 'p2-{s}-en-lora-r16-lr{lr}-s{k}'}
 EXTRA = ('latin_kken',)
+# Direction of language confusion on the LCB prompts, by script (no language identifier involved):
+#   lcb_ru_lpr / lcb_en_lpr   line-level pass rate on the Russian / English prompts (pooled over LCB sources)
+#   lcb_ru_kazakh             Russian prompts answered with Kazakh-specific letters (at least KK_MIN of them)
+#   lcb_ru_latin              Russian prompts answered mostly in Latin script
+#   lcb_en_cyrillic           English prompts answered mostly in Cyrillic script
+OWN = ('lcb_ru_lpr', 'lcb_en_lpr', 'lcb_ru_kazakh', 'lcb_ru_latin', 'lcb_en_cyrillic')
+KK_LETTERS = set('әғқңөұүһіӘҒҚҢӨҰҮҺІ')
+KK_MIN = 3
+
+
+def own_stats(run_dir: Path, metric: str):
+    path = run_dir / 'predictions' / 'lcb.jsonl'
+    if not path.exists():
+        return None
+    lang = metric.split('_')[1]
+    rows = [r for r in P.read_jsonl(path) if r['language'] == lang]
+    ids = [f"lcb:{r['id']}" for r in rows]
+    if metric.endswith('_lpr'):
+        # (counted, passed) per item; skipped items (no line of five tokens) count in neither
+        arr = P.np.array([[int(r['pass'] is not None), int(r['pass'] or 0)] for r in rows])
+        return ids, arr, lambda x: 100 * float(x[:, 1].sum() / max(1, x[:, 0].sum()))
+    if metric == 'lcb_ru_kazakh':
+        arr = P.np.array([int(sum(ch in KK_LETTERS for ch in r['hyp']) >= KK_MIN) for r in rows])
+    elif metric == 'lcb_ru_latin':
+        arr = P.np.array([P.latin_major(r['hyp']) for r in rows])
+    else:
+        arr = P.np.array([int(P.latin_major(r['hyp']) == 0 and any('Ѐ' <= ch <= 'ӿ' for ch in r['hyp'])) for r in rows])
+    return ids, arr, lambda x: 100 * M.mean_score(x)
 
 
 def cell_runs(recs: dict, size: str, cell: str, rate: str) -> list[str]:
@@ -49,13 +77,14 @@ def main() -> None:
     recs = C.load_records(args.root, paper1_only=False)
     ref_path = args.root / 'reference' / 'apertium_flores_kk_refs.json'
     ref_rate = C.json.loads(ref_path.read_text())['rate'] if ref_path.exists() else None
-    metrics = [m for m in C.METRICS if m != 'truncation_rate'] + list(EXTRA)
+    metrics = [m for m in C.METRICS if m != 'truncation_rate'] + list(EXTRA) + list(OWN)
     cache: dict = {}
 
     def stats(rid, metric):
         if (rid, metric) not in cache:
             d = recs[rid]['_dir']
-            cache[(rid, metric)] = P.extra_stats(d, metric) if metric in EXTRA else C.item_stats(d, metric, ref_rate)
+            cache[(rid, metric)] = (own_stats(d, metric) if metric in OWN else P.extra_stats(d, metric)
+                                    if metric in EXTRA else C.item_stats(d, metric, ref_rate))
         return cache[(rid, metric)]
 
     rows, missing = [], []
