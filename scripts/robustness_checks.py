@@ -14,6 +14,9 @@ No model is run. Subcommands (each prints a Markdown table and writes results/su
   pairs     Variant against variant with an item-paired bootstrap (same resampled items for both variants,
             seed means), at the selected rates and at 5e-4, 0.6B and 1.7B.
   nonloop   FLORES+ en->kk chrF++ on the sentences where neither the untuned nor the tuned output loops.
+  fidlen    Is the Kazakh-fidelity fall an artifact of short answers? Fidelity on the held-out items whose
+            reference has 10 or more words (a fixed item subset), on answers of 5 or more words, and the
+            answer length, untuned against tuned.
 
 Scores, counts and ids only.
 """
@@ -39,6 +42,9 @@ T_975_DF2 = 4.302652729911275
 SIZES = ('0.6b', '1.7b', '4b')
 METHODS = ('lora', 'rslora', 'dora', 'qlora')
 SEED = 20261206
+
+
+LONG_REF, SHORT_HYP = 10, 5  # words: a reference that asks for prose; an answer too short to identify
 
 
 def selected_lr(method: str) -> float:
@@ -262,15 +268,54 @@ def cmd_nonloop(recs, grp, args) -> list[dict]:
     return out
 
 
+def cmd_fidlen(recs, grp, args) -> list[dict]:
+    """Is the Kazakh-fidelity fall an artifact of short answers? Held-out instructions, rank 16."""
+    out = []
+    for size in SIZES:
+        base = read_jsonl(recs[f'p1-{size}-untuned']['_dir'] / 'predictions' / 'heldout.jsonl')
+        long_ref = np.array([len(r['ref'].split()) >= LONG_REF for r in base])
+
+        def summary(rows):
+            kaz = np.array([r['glotlid'] == 'kaz_Cyrl' for r in rows])
+            words = np.array([len(r['hyp'].split()) for r in rows])
+            return (100 * kaz.mean(), 100 * kaz[long_ref].mean(), float(np.median(words)),
+                    100 * (words < SHORT_HYP).mean(), 100 * kaz[words >= SHORT_HYP].mean())
+        b = summary(base)
+        out.append({'size': size, 'config': 'untuned', 'seeds': 1, 'fidelity_all': round(b[0], 1),
+                    'fidelity_long_ref': round(b[1], 1), 'n_long_ref': int(long_ref.sum()),
+                    'median_answer_words': b[2], 'short_answer_share': round(b[3], 1),
+                    'fidelity_answers_not_short': round(b[4], 1)})
+        for key, rids in sorted(grp.items(), key=lambda kv: str(kv[0])):
+            if key[0] != size or key[2] != 16 or not (is_selected(key) or key[1] == 'lora'):
+                continue
+            per = []
+            for r in rids:
+                rows = read_jsonl(recs[r]['_dir'] / 'predictions' / 'heldout.jsonl')
+                if [x['id'] for x in rows] != [x['id'] for x in base]:
+                    raise RuntimeError('item ids differ')
+                per.append(summary(rows))
+            m = [st.mean(x[i] for x in per) for i in range(5)]
+            out.append({'size': size, 'config': label(key), 'seeds': len(per), 'fidelity_all': round(m[0], 1),
+                        'fidelity_long_ref': round(m[1], 1), 'n_long_ref': int(long_ref.sum()),
+                        'median_answer_words': round(m[2], 1), 'short_answer_share': round(m[3], 1),
+                        'fidelity_answers_not_short': round(m[4], 1)})
+    print(f'| size | config | fidelity, all 500 | fidelity, items with a reference of {LONG_REF}+ words (n) | median answer words | '
+          f'answers under {SHORT_HYP} words (%) | fidelity, answers of {SHORT_HYP}+ words |\n|---|---|---|---|---|---|---|')
+    for r in out:
+        print(f"| {r['size']} | {r['config']} | {r['fidelity_all']} | {r['fidelity_long_ref']} ({r['n_long_ref']}) | "
+              f"{r['median_answer_words']} | {r['short_answer_share']} | {r['fidelity_answers_not_short']} |")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('check', choices=['letters', 'seedt', 'equiv', 'pairs', 'nonloop'])
+    ap.add_argument('check', choices=['letters', 'seedt', 'equiv', 'pairs', 'nonloop', 'fidlen'])
     ap.add_argument('--n-boot', type=int, default=1000)
     args = ap.parse_args()
     recs = C.load_records(C.RESULTS)
     grp = groups(recs)
     rows = {'letters': cmd_letters, 'seedt': cmd_seedt, 'equiv': cmd_equiv, 'pairs': cmd_pairs,
-            'nonloop': cmd_nonloop}[args.check](recs, grp, args)
+            'nonloop': cmd_nonloop, 'fidlen': cmd_fidlen}[args.check](recs, grp, args)
     C.write_csv(C.RESULTS / 'summary' / f'robust_{args.check}.csv', rows)
 
 
