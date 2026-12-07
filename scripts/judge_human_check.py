@@ -3,7 +3,7 @@
 
 Reads data/p2/rating/human/{pairs_human,train_human}.jsonl, the keys in data/p2/rating and the judge's verdicts
 on the same pairs (results/judge/rating_pairs.jsonl). Writes results/judge/human_check.json:
-  agreement   the registered test (judge.agreement), unchanged
+  agreement   the registered test (judge.agreement), unchanged, plus a Wilson 95% interval of the share
   confusion   reviewed mark x judge verdict, counts over the 60 pairs
   preference  which cell each rater prefers (N, T or tie), all pairs and by size; decisive share for N
   train       reviewed mark (1-3) against the judge's pointwise score (2-5): counts, mean per score, Spearman rho
@@ -50,6 +50,15 @@ def pearson(x: list[float], y: list[float]) -> float:
     return sxy / (sxx * syy) ** 0.5
 
 
+def wilson(k: int, n: int, z: float = 1.959964) -> list[float]:
+    """Wilson score interval (95%) for a share k / n."""
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return [c - h, c + h]
+
+
 def prefers(label: str, n_is: str) -> str:
     return 'tie' if label == 'tie' else ('N' if label == n_is else 'T')
 
@@ -70,7 +79,9 @@ def main() -> None:
     assert set(human) == set(jud) == set(ids), 'pair ids differ'
     conf = Counter((human[i], jud[i]) for i in ids)
     labels = ('a', 'b', 'tie')
-    out = {'agreement': judge.agreement(human, jud),
+    agr = judge.agreement(human, jud)
+    agr['agreement_wilson95'] = wilson(agr['agree'], agr['human_non_tie'])
+    out = {'agreement': agr,
            'confusion_reviewed_by_judge': {h: {j: conf[(h, j)] for j in labels} for h in labels},
            'opposite_verdicts': sum(conf[(h, j)] for h, j in (('a', 'b'), ('b', 'a'))),
            'preference': {}}
