@@ -142,3 +142,7 @@ The tests run on the CPU and need no model downloads.
 `configs/sft_smoke.yaml`, `configs/sft_qlora.yaml`, `scripts/audit_jsonl.py` and `data/examples/*.jsonl` come from the original scaffold (`make audit`). The toy examples only check that the pipeline runs. They are never reported as results.
 
 </details>
+
+## License
+
+The code is released under the MIT License (see `LICENSE`). The datasets used for evaluation keep their own licenses and terms and are not included in this repository.
